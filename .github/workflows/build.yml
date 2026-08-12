@@ -1,0 +1,52 @@
+name: Build Flowdeck
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore Flowdeck.sln
+
+      - name: Build
+        run: dotnet build Flowdeck.sln -c Release --no-restore
+
+      - name: Run smoke tests
+        run: dotnet run --project tests/Flowdeck.SmokeTests/Flowdeck.SmokeTests.csproj -c Release --no-build
+
+      - name: Publish win-x64 single-file
+        run: >-
+          dotnet publish src/Flowdeck/Flowdeck.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -o artifacts/Flowdeck-win-x64
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v6
+        with:
+          name: Flowdeck-win-x64
+          path: artifacts/Flowdeck-win-x64/Flowdeck.exe
+          if-no-files-found: error

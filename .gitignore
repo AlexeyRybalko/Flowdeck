@@ -1,0 +1,44 @@
+# Build outputs
+**/bin/
+**/obj/
+publish/
+artifacts/
+.release/
+
+# IDE and local tooling
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.rsuser
+*.userosscache
+*.sln.docstates
+TestResults/
+
+# Local executable copied to the project root
+/Flowdeck.exe
+
+# Local presentation and promotional media
+/docs/media/
+
+# User configuration and private local data
+/saved/
+**/saved/
+apps_config.json
+launcher_settings.json
+Backups/
+ProfileIcons/
+*.flowdeckprofile
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*.userprefs
+
+# Operating system metadata
+Thumbs.db
+Desktop.ini
+.DS_Store

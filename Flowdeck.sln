@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{0392F91E-2384-4EA0-9570-4521DA707961}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Flowdeck", "src\Flowdeck\Flowdeck.csproj", "{85149C8D-B586-49F0-B0EE-BC908869BBA4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{490D3721-EAB0-47BF-93E5-EEFA9C5FB5A0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Flowdeck.SmokeTests", "tests\Flowdeck.SmokeTests\Flowdeck.SmokeTests.csproj", "{133E2CA1-14EA-45C9-8119-508EC380C810}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{85149C8D-B586-49F0-B0EE-BC908869BBA4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{85149C8D-B586-49F0-B0EE-BC908869BBA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{85149C8D-B586-49F0-B0EE-BC908869BBA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{85149C8D-B586-49F0-B0EE-BC908869BBA4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{133E2CA1-14EA-45C9-8119-508EC380C810}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{133E2CA1-14EA-45C9-8119-508EC380C810}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{133E2CA1-14EA-45C9-8119-508EC380C810}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{133E2CA1-14EA-45C9-8119-508EC380C810}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{85149C8D-B586-49F0-B0EE-BC908869BBA4} = {0392F91E-2384-4EA0-9570-4521DA707961}
+		{133E2CA1-14EA-45C9-8119-508EC380C810} = {490D3721-EAB0-47BF-93E5-EEFA9C5FB5A0}
+	EndGlobalSection
+EndGlobal
