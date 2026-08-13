@@ -34,7 +34,8 @@ public static class LocManager
 
 	private static Dictionary<string, string> English() => new()
 	{
-		["Loc_Title"]="Flowdeck", ["Loc_MenuAdd"]="Add program…", ["Loc_MenuSettings"]="Settings…", ["Loc_MenuLock"]="Pin / unpin window",
+		["Loc_Title"]="Flowdeck", ["Loc_MenuAdd"]="Add program…", ["Loc_MenuAddLink"]="Add link…", ["Loc_MenuAddSeparator"]="Add divider…", ["Loc_MenuSettings"]="Settings…", ["Loc_MenuLock"]="Lock / unlock layout",
+		["Lock_Open"]="Layout unlocked", ["Lock_Closed"]="Layout locked", ["Lock_Size"]="Lock window size", ["Lock_Position"]="Lock window position", ["Lock_Order"]="Lock icon and tab order", ["Lock_Structure"]="Lock layout contents", ["Lock_Active"]="Active restrictions: {0}", ["Lock_None"]="No restrictions selected",
 		["Loc_MenuRestartAdmin"]="Restart as administrator", ["Loc_MenuRestartNormal"]="Restart normally", ["Loc_MenuExit"]="Close launcher",
 		["Loc_View"]="View", ["Loc_Icons"]="Icons", ["Loc_Grid"]="Icon grid", ["Loc_List"]="List", ["Loc_RenameTab"]="Rename tab", ["Loc_DeleteTab"]="Delete tab", ["Loc_AddTabTip"]="Add tab",
 		["Loc_AppRename"]="Rename", ["Loc_AppChangeIcon"]="Change icon…", ["Loc_AppLocation"]="Open location", ["Loc_AppProperties"]="Properties", ["Loc_AppCopyPath"]="Copy path", ["Loc_AppDelete"]="Delete", ["Loc_AppSymlink"]="Create symbolic link", ["Loc_AppLaunchOptions"]="Launch options…",
@@ -51,7 +52,8 @@ public static class LocManager
 	private static Dictionary<string, string> Russian()
 	{
 		Dictionary<string, string> d = English();
-		d["Loc_MenuAdd"]="Добавить программу…"; d["Loc_MenuSettings"]="Настройки…"; d["Loc_MenuLock"]="Закрепить / открепить окно"; d["Loc_MenuRestartAdmin"]="Перезапустить от администратора"; d["Loc_MenuRestartNormal"]="Перезапустить без прав администратора"; d["Loc_MenuExit"]="Закрыть лаунчер";
+		d["Loc_MenuAdd"]="Добавить программу…"; d["Loc_MenuAddLink"]="Добавить ссылку…"; d["Loc_MenuAddSeparator"]="Добавить разделитель…"; d["Loc_MenuSettings"]="Настройки…"; d["Loc_MenuLock"]="Заблокировать / разблокировать раскладку"; d["Loc_MenuRestartAdmin"]="Перезапустить от администратора"; d["Loc_MenuRestartNormal"]="Перезапустить без прав администратора"; d["Loc_MenuExit"]="Закрыть лаунчер";
+		d["Lock_Open"]="Раскладка разблокирована"; d["Lock_Closed"]="Раскладка заблокирована"; d["Lock_Size"]="Блокировать изменение размера окна"; d["Lock_Position"]="Блокировать положение окна"; d["Lock_Order"]="Блокировать порядок ярлыков и вкладок"; d["Lock_Structure"]="Блокировать изменение состава"; d["Lock_Active"]="Активные ограничения: {0}"; d["Lock_None"]="Ограничения не выбраны";
 		d["Loc_View"]="Вид"; d["Loc_Icons"]="Иконки"; d["Loc_Grid"]="Сетка"; d["Loc_List"]="Список"; d["Loc_RenameTab"]="Переименовать вкладку"; d["Loc_DeleteTab"]="Удалить вкладку"; d["Loc_AddTabTip"]="Добавить вкладку";
 		d["Loc_AppRename"]="Переименовать"; d["Loc_AppChangeIcon"]="Сменить иконку…"; d["Loc_AppLocation"]="Открыть расположение"; d["Loc_AppProperties"]="Свойства"; d["Loc_AppCopyPath"]="Копировать путь"; d["Loc_AppDelete"]="Удалить"; d["Loc_AppSymlink"]="Создать символическую ссылку"; d["Loc_AppLaunchOptions"]="Параметры запуска…";
 		d["Loc_SettingsTitle"]="Настройки лаунчера"; d["Loc_Settings"]="Настройки"; d["Loc_CompactMode"]="Свернуть в капсулу"; d["Loc_Lang"]="Язык приложения"; d["Loc_VisualGroup"]="Внешний вид"; d["Loc_BehaviorGroup"]="Поведение"; d["Loc_DataGroup"]="Данные";

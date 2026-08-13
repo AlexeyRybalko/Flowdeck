@@ -63,8 +63,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private CompactLauncherWindow? compactWindow;
 
-	private bool isLocked;
-
 	private bool isInternalDrag;
 
 	private bool _firstLoad = true;
@@ -121,9 +119,17 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private ScrollViewer? _tabsScroller;
 
+	private System.Windows.Controls.Button? _layoutLockButton;
+
+	private System.Windows.Controls.ContextMenu? _layoutLockMenu;
+
 	private readonly Dictionary<TabItemData, FrameworkElement> _tabElements = new Dictionary<TabItemData, FrameworkElement>();
 
 	private Border? _selectionBar;
+
+	private System.Windows.Controls.Button? _selectionMoveButton;
+
+	private System.Windows.Controls.Button? _selectionDeleteButton;
 
 	private System.Windows.Controls.TextBlock? _selectionCountText;
 
@@ -172,6 +178,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	public AppSettings Settings { get; set; }
 
 	public string HotkeyStatus => _hotkeyStatus;
+
+	private bool IsWindowSizeLocked => Settings.LayoutLockEnabled && Settings.LockWindowSize;
+
+	private bool IsWindowPositionLocked => Settings.LayoutLockEnabled && Settings.LockWindowPosition;
+
+	private bool IsItemOrderLocked => Settings.LayoutLockEnabled && Settings.LockItemOrder;
+
+	private bool IsStructureLocked => Settings.LayoutLockEnabled && Settings.LockStructure;
+
+	public bool IsCompactPositionLocked => IsWindowPositionLocked;
 
 	public TabItemData? SelectedTab
 	{
@@ -290,6 +306,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		AddHeaderControls();
 		ConfigureItemsPresentation();
 		base.DataContext = this;
+		ApplyLayoutLockState(save: false);
 		base.Topmost = Settings.IsAlwaysOnTop;
 		ApplyWindowBounds();
 		base.SizeChanged += delegate
@@ -340,6 +357,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void AddTabBtn_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		AddTabDialog addTabDialog = new AddTabDialog();
 		if (addTabDialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(addTabDialog.InputValue))
 		{
@@ -356,6 +374,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Tab_MouseDown(object sender, MouseButtonEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (e.ClickCount == 2 && sender is FrameworkElement { DataContext: TabItemData dataContext })
 		{
 			InputDialog inputDialog = new InputDialog(LocManager.GetString("Loc_RenameTab"), "", dataContext.Name);
@@ -369,6 +388,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void RenameTab_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (sender is MenuItem { DataContext: TabItemData dataContext })
 		{
 			InputDialog inputDialog = new InputDialog(LocManager.GetString("Loc_RenameTab"), "", dataContext.Name);
@@ -382,6 +402,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void DeleteTab_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (!(sender is MenuItem { DataContext: TabItemData dataContext }))
 		{
 			return;
@@ -439,7 +460,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Tab_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
 	{
-		if (e.LeftButton == MouseButtonState.Pressed && !isLocked)
+		if (e.LeftButton == MouseButtonState.Pressed && !IsItemOrderLocked)
 		{
 			System.Windows.Point position = e.GetPosition(null);
 			Vector vector = _tabDragStartPoint - position;
@@ -477,6 +498,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void AppIcon_MouseDown(object sender, MouseButtonEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (e.ClickCount == 2 && sender is FrameworkElement { DataContext: AppItem { IsSeparator: not false } dataContext })
 		{
 			InputDialog inputDialog = new InputDialog(LocManager.CurrentLanguage == "ru" ? "Переименовать разделитель" : "Rename divider", "", dataContext.Name);
@@ -491,7 +513,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void AppIcon_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
 	{
-		if (e.LeftButton != MouseButtonState.Pressed || isLocked || IsGlobalSearchActive)
+		if (e.LeftButton != MouseButtonState.Pressed || IsItemOrderLocked || IsGlobalSearchActive)
 		{
 			return;
 		}
@@ -671,14 +693,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		};
 		StackPanel actions = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
 		actions.Children.Add(_selectionCountText);
-		System.Windows.Controls.Button move = CreateOverlayButton(LocManager.GetString("Selection_Move"));
-		move.Click += MoveSelection_Click;
-		System.Windows.Controls.Button delete = CreateOverlayButton(LocManager.GetString("Selection_Delete"));
-		delete.Click += DeleteSelection_Click;
+		_selectionMoveButton = CreateOverlayButton(LocManager.GetString("Selection_Move"));
+		_selectionMoveButton.Click += MoveSelection_Click;
+		_selectionDeleteButton = CreateOverlayButton(LocManager.GetString("Selection_Delete"));
+		_selectionDeleteButton.Click += DeleteSelection_Click;
 		System.Windows.Controls.Button clear = CreateOverlayButton(LocManager.GetString("Selection_Clear"));
 		clear.Click += (_, _) => ClearSelection();
-		actions.Children.Add(move);
-		actions.Children.Add(delete);
+		actions.Children.Add(_selectionMoveButton);
+		actions.Children.Add(_selectionDeleteButton);
 		actions.Children.Add(clear);
 		_selectionBar = new Border
 		{
@@ -721,16 +743,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			return;
 		}
 		_selectionCountText.Text = string.Format(LocManager.GetString("Selection_Count"), _selectedApps.Count);
+		if (_selectionMoveButton != null) _selectionMoveButton.Visibility = IsItemOrderLocked ? Visibility.Collapsed : Visibility.Visible;
+		if (_selectionDeleteButton != null) _selectionDeleteButton.Visibility = IsStructureLocked ? Visibility.Collapsed : Visibility.Visible;
 		_selectionBar.Visibility = _selectedApps.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 	}
 
 	private void MoveSelection_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsItemOrderLocked) return;
 		if (sender is not System.Windows.Controls.Button button)
 		{
 			return;
 		}
-		System.Windows.Controls.ContextMenu menu = new System.Windows.Controls.ContextMenu();
+		System.Windows.Controls.ContextMenu menu = new System.Windows.Controls.ContextMenu
+		{
+			Style = TryFindResource("NoteFormatContextMenu") as Style
+		};
 		foreach (TabItemData tab in Tabs.Where(tab => tab.TabType == TabType.Shortcuts))
 		{
 			MenuItem item = new MenuItem { Header = tab.Name, DataContext = tab };
@@ -765,6 +793,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void DeleteSelection_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (_selectedApps.Count == 0)
 		{
 			return;
@@ -802,6 +831,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void AppIcon_Drop(object sender, System.Windows.DragEventArgs e)
 	{
+		if ((isInternalDrag && IsItemOrderLocked) || (!isInternalDrag && IsStructureLocked))
+		{
+			ClearDropCue(); e.Effects = System.Windows.DragDropEffects.None; e.Handled = true; return;
+		}
 		if (IsGlobalSearchActive)
 		{
 			e.Effects = System.Windows.DragDropEffects.None;
@@ -834,8 +867,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Tab_Drop(object sender, System.Windows.DragEventArgs e)
 	{
-		CancelTabHover();
 		TabItemData? targetTab = (sender as FrameworkElement)?.DataContext as TabItemData;
+		bool externalNotesDrop = !isInternalDrag && targetTab?.TabType == TabType.Notes;
+		if ((isInternalDrag && IsItemOrderLocked) || (!isInternalDrag && IsStructureLocked && !externalNotesDrop))
+		{
+			ClearDropCue(); ClearTabOrderCue(); CancelTabHover(); e.Effects = System.Windows.DragDropEffects.None; e.Handled = true; return;
+		}
+		CancelTabHover();
 		if (!isInternalDrag && targetTab != null && e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) && e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] droppedFiles)
 		{
 			ClearDropCue();
@@ -1045,6 +1083,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuRenameApp_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (!(sender is MenuItem { DataContext: AppItem dataContext }))
 		{
 			return;
@@ -1072,6 +1111,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuAddSeparator_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		TabItemData? destinationTab = IsGlobalSearchActive ? _tabBeforeGlobalSearch : SelectedTab;
 		if (destinationTab != null && destinationTab.TabType != TabType.Notes)
 		{
@@ -1095,6 +1135,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuAddLink_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		TabItemData? destinationTab = IsGlobalSearchActive ? _tabBeforeGlobalSearch : SelectedTab;
 		if (destinationTab != null && destinationTab.TabType != TabType.Notes)
 		{
@@ -1126,6 +1167,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuChangeIcon_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (!(sender is MenuItem { DataContext: AppItem { IsSeparator: false } dataContext }))
 		{
 			return;
@@ -1179,6 +1221,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		}
 		if (dataContext.IsLink)
 		{
+			if (IsStructureLocked) return;
 			LinkDialog linkDialog = new LinkDialog(dataContext.Name, dataContext.FilePath);
 			if (linkDialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(linkDialog.LinkUrl))
 			{
@@ -1224,6 +1267,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuRemoveApp_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (sender is MenuItem { DataContext: AppItem dataContext } && SelectedTab != null)
 		{
 			CreateConfigurationBackup("before-app-delete");
@@ -1241,6 +1285,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuLaunchOptions_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		if (sender is not MenuItem { DataContext: AppItem { IsSeparator: false } app })
 		{
 			return;
@@ -1374,7 +1419,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 	{
-		if (!isLocked && e.ChangedButton == MouseButton.Left)
+		if (!IsWindowPositionLocked && e.ChangedButton == MouseButton.Left)
 		{
 			DragMove();
 			SnapWindowToEdges(this);
@@ -1390,7 +1435,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private bool CompleteAppMove(AppItem appItem, int insertionIndex)
 	{
-		if (SelectedTab == null || insertionIndex < 0 || IsGlobalSearchActive)
+		if (IsItemOrderLocked || SelectedTab == null || insertionIndex < 0 || IsGlobalSearchActive)
 		{
 			return false;
 		}
@@ -1426,6 +1471,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void IconsList_DragOver(object sender, System.Windows.DragEventArgs e)
 	{
+		if ((isInternalDrag && IsItemOrderLocked) || (!isInternalDrag && IsStructureLocked))
+		{
+			ClearDropCue(); e.Effects = System.Windows.DragDropEffects.None; e.Handled = true; return;
+		}
 		if (IsGlobalSearchActive)
 		{
 			ClearDropCue();
@@ -1443,6 +1492,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private bool CompleteTabMove(TabItemData tab, int insertionIndex)
 	{
+		if (IsItemOrderLocked) return false;
 		int sourceIndex = Tabs.IndexOf(tab);
 		if (sourceIndex < 0 || insertionIndex < 0)
 		{
@@ -1464,6 +1514,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Tab_DragOver(object sender, System.Windows.DragEventArgs e)
 	{
+		TabItemData? candidateTab = (sender as FrameworkElement)?.DataContext as TabItemData;
+		bool externalNotesDrop = !isInternalDrag && candidateTab?.TabType == TabType.Notes;
+		if ((isInternalDrag && IsItemOrderLocked) || (!isInternalDrag && IsStructureLocked && !externalNotesDrop))
+		{
+			ClearDropCue(); ClearTabOrderCue(); CancelTabHover(); e.Effects = System.Windows.DragDropEffects.None; e.Handled = true; return;
+		}
 		if (sender is not FrameworkElement element || element.DataContext is not TabItemData targetTab)
 		{
 			return;
@@ -1851,7 +1907,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		HeaderBorder.MouseLeftButtonDown -= Header_MouseLeftButtonDown;
 		Grid header = new Grid { Margin = new Thickness(6, 0, 6, 0), Background = System.Windows.Media.Brushes.Transparent, VerticalAlignment = VerticalAlignment.Stretch };
 		header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 90 });
-		for (int i = 0; i < 4; i++) header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		for (int i = 0; i < 5; i++) header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 		header.PreviewMouseLeftButtonDown += Header_PreviewMouseLeftButtonDown;
 
 		if (original is FrameworkElement originalElement)
@@ -1878,9 +1934,18 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 		_searchResultCount = new System.Windows.Controls.TextBlock { Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 184, 190)), FontSize = 11, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
 		Grid.SetColumn(_searchResultCount, 2); header.Children.Add(_searchResultCount);
-		System.Windows.Controls.Button settings = CreateHeaderButton("⚙", LocManager.GetString("Loc_Settings")); settings.VerticalAlignment = VerticalAlignment.Center; settings.Margin = new Thickness(2, 0, 0, 0); settings.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol"); settings.Click += (_, _) => OpenSettings(); Grid.SetColumn(settings, 3); header.Children.Add(settings);
-		System.Windows.Controls.Button compact = CreateHeaderButton("—", LocManager.GetString("Loc_CompactMode")); compact.VerticalAlignment = VerticalAlignment.Center; compact.Margin = new Thickness(4, 0, 0, 0); compact.Click += (_, _) => EnterCompactMode(); Grid.SetColumn(compact, 4); header.Children.Add(compact);
-		System.Windows.Automation.AutomationProperties.SetName(settings, "Settings"); System.Windows.Automation.AutomationProperties.SetName(compact, "CompactMode");
+		_layoutLockButton = CreateHeaderButton(string.Empty, string.Empty);
+		_layoutLockButton.Content = CreateLockGlyph(Settings.LayoutLockEnabled);
+		_layoutLockButton.VerticalAlignment = VerticalAlignment.Center;
+		_layoutLockButton.Margin = new Thickness(2, 0, 0, 0);
+		_layoutLockButton.Click += (_, _) => ToggleLayoutLock();
+		_layoutLockMenu = BuildLayoutLockMenu();
+		_layoutLockButton.ContextMenu = _layoutLockMenu;
+		Grid.SetColumn(_layoutLockButton, 3); header.Children.Add(_layoutLockButton);
+		System.Windows.Controls.Button settings = CreateHeaderButton("⚙", LocManager.GetString("Loc_Settings")); settings.VerticalAlignment = VerticalAlignment.Center; settings.Margin = new Thickness(2, 0, 0, 0); settings.FontFamily = new System.Windows.Media.FontFamily("Segoe UI Symbol"); settings.Click += (_, _) => OpenSettings(); Grid.SetColumn(settings, 4); header.Children.Add(settings);
+		System.Windows.Controls.Button compact = CreateHeaderButton("—", LocManager.GetString("Loc_CompactMode")); compact.VerticalAlignment = VerticalAlignment.Center; compact.Margin = new Thickness(4, 0, 0, 0); compact.Click += (_, _) => EnterCompactMode(); Grid.SetColumn(compact, 5); header.Children.Add(compact);
+		System.Windows.Automation.AutomationProperties.SetName(_layoutLockButton, "LayoutLock"); System.Windows.Automation.AutomationProperties.SetName(settings, "Settings"); System.Windows.Automation.AutomationProperties.SetName(compact, "CompactMode");
+		UpdateLayoutLockVisual();
 		HeaderBorder.Child = header;
 		EnsureHeaderHostHeight();
 		header.Loaded += (_, _) => { EnsureHeaderHostHeight(); HideLegacyMenuGlyph(original); };
@@ -1889,6 +1954,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		{
 			placeholder.Text = LocManager.GetString("Search_Placeholder"); searchBox.ToolTip = LocManager.GetString("Search_ToolTip"); clear.ToolTip = LocManager.GetString("Search_Clear");
 			settings.ToolTip = LocManager.GetString("Loc_Settings"); compact.ToolTip = LocManager.GetString("Loc_CompactMode");
+			RebuildLayoutLockMenu(); UpdateLayoutLockVisual();
 			if (_searchEmptyState != null) _searchEmptyState.Text = LocManager.GetString("Search_NoResults");
 			UpdateSelectionUi();
 			if (searchBox != null && !string.IsNullOrWhiteSpace(searchBox.Text)) UpdateSearchState(searchBox.Text, _globalSearchTab?.Apps.Count ?? 0);
@@ -1935,7 +2001,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Header_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
 	{
-		if (isLocked || e.ChangedButton != MouseButton.Left || IsInteractiveHeaderElement(e.OriginalSource as DependencyObject, sender as DependencyObject)) return;
+		if (IsWindowPositionLocked || e.ChangedButton != MouseButton.Left || IsInteractiveHeaderElement(e.OriginalSource as DependencyObject, sender as DependencyObject)) return;
 		e.Handled = true;
 		DragMove();
 		SnapWindowToEdges(this);
@@ -1957,6 +2023,137 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	private static System.Windows.Controls.Button CreateHeaderButton(string glyph, string toolTip)
 	{
 		return new System.Windows.Controls.Button { Content = glyph, Width = 32, Height = 32, Margin = new Thickness(2, 0, 0, 0), Padding = new Thickness(0), FontSize = 16, Foreground = System.Windows.Media.Brushes.White, Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(80, 65, 68, 74)), BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(65, 205, 208, 214)), BorderThickness = new Thickness(1), ToolTip = toolTip, Cursor = System.Windows.Input.Cursors.Hand };
+	}
+
+	private static UIElement CreateLockGlyph(bool locked)
+	{
+		Grid canvas = new Grid { Width = 20, Height = 20, IsHitTestVisible = false };
+		System.Windows.Media.Brush stroke = new SolidColorBrush(locked ? System.Windows.Media.Color.FromRgb(244, 245, 247) : System.Windows.Media.Color.FromRgb(174, 178, 184));
+		System.Windows.Shapes.Path shackle = new System.Windows.Shapes.Path
+		{
+			Data = Geometry.Parse(locked
+				? "M6.5,9 V6.7 C6.5,2.8 13.5,2.8 13.5,6.7 V9"
+				: "M13.5,9 V6.7 C13.5,3.5 11,2.6 8.8,3.6 C7.6,4.1 6.8,5.1 6.5,6.2"),
+			Stroke = stroke, StrokeThickness = 1.9, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+		};
+		System.Windows.Shapes.Path body = new System.Windows.Shapes.Path
+		{
+			Data = Geometry.Parse("M4,9 H16 V17 H4 Z"), Stroke = stroke, StrokeThickness = 1.6,
+			Fill = locked ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(224, 226, 230)) : new SolidColorBrush(System.Windows.Media.Color.FromArgb(28, 255, 255, 255)),
+			StrokeLineJoin = PenLineJoin.Round
+		};
+		System.Windows.Shapes.Ellipse keyhole = new System.Windows.Shapes.Ellipse
+		{
+			Width = 2.6, Height = 2.6, HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+			VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0),
+			Fill = locked ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(67, 70, 76)) : stroke
+		};
+		canvas.Children.Add(shackle); canvas.Children.Add(body); canvas.Children.Add(keyhole);
+		return canvas;
+	}
+
+	private System.Windows.Controls.ContextMenu BuildLayoutLockMenu()
+	{
+		System.Windows.Controls.ContextMenu menu = new System.Windows.Controls.ContextMenu
+		{
+			Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(32, 34, 38)),
+			Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 244, 246)),
+			BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(70, 74, 80)),
+			BorderThickness = new Thickness(1), Padding = new Thickness(4), HasDropShadow = true,
+			FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI"),
+			SnapsToDevicePixels = true
+		};
+		ControlTemplate menuTemplate = new ControlTemplate(typeof(System.Windows.Controls.ContextMenu));
+		FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+		border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+		border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+		border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+		border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent) });
+		border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+		FrameworkElementFactory items = new FrameworkElementFactory(typeof(StackPanel));
+		items.SetValue(StackPanel.IsItemsHostProperty, true);
+		border.AppendChild(items); menuTemplate.VisualTree = border; menu.Template = menuTemplate;
+		AddLockOption(menu, "Lock_Size", () => Settings.LockWindowSize, value => Settings.LockWindowSize = value);
+		AddLockOption(menu, "Lock_Position", () => Settings.LockWindowPosition, value => Settings.LockWindowPosition = value);
+		AddLockOption(menu, "Lock_Order", () => Settings.LockItemOrder, value => Settings.LockItemOrder = value);
+		AddLockOption(menu, "Lock_Structure", () => Settings.LockStructure, value => Settings.LockStructure = value);
+		return menu;
+	}
+
+	private void AddLockOption(System.Windows.Controls.ContextMenu menu, string resourceKey, Func<bool> getter, Action<bool> setter)
+	{
+		Grid header = new Grid();
+		header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+		Border marker = new Border { Width = 15, Height = 15, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 9, 0), BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(142, 147, 154)), Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(55, 255, 255, 255)) };
+		System.Windows.Shapes.Path check = new System.Windows.Shapes.Path { Data = Geometry.Parse("M3,7 L6,10 L12,3"), Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(235, 237, 240)), StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Visibility = getter() ? Visibility.Visible : Visibility.Collapsed };
+		marker.Child = check;
+		System.Windows.Controls.TextBlock label = new System.Windows.Controls.TextBlock { Text = LocManager.GetString(resourceKey), Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(243, 244, 246)), VerticalAlignment = VerticalAlignment.Center };
+		header.Children.Add(marker); Grid.SetColumn(label, 1); header.Children.Add(label);
+		MenuItem item = new MenuItem { Header = header, IsCheckable = true, IsChecked = getter(), StaysOpenOnClick = true, Style = TryFindResource("NoteFormatMenuItem") as Style };
+		item.Click += (_, _) => { setter(item.IsChecked); check.Visibility = item.IsChecked ? Visibility.Visible : Visibility.Collapsed; ApplyLayoutLockState(save: true); };
+		menu.Items.Add(item);
+	}
+
+	private void RebuildLayoutLockMenu()
+	{
+		if (_layoutLockButton == null) return;
+		_layoutLockMenu = BuildLayoutLockMenu();
+		_layoutLockButton.ContextMenu = _layoutLockMenu;
+	}
+
+	private void ToggleLayoutLock()
+	{
+		Settings.LayoutLockEnabled = !Settings.LayoutLockEnabled;
+		ApplyLayoutLockState(save: true);
+	}
+
+	private void ApplyLayoutLockState(bool save)
+	{
+		ResizeMode = IsWindowSizeLocked ? ResizeMode.NoResize : ResizeMode.CanResizeWithGrip;
+		if (AddTabButton != null) AddTabButton.Visibility = IsStructureLocked ? Visibility.Collapsed : Visibility.Visible;
+		if (LayoutLockMenuItem != null) LayoutLockMenuItem.IsChecked = Settings.LayoutLockEnabled;
+		if (IsItemOrderLocked || IsStructureLocked) ClearSelection(); else UpdateSelectionUi();
+		ClearDropCue(); ClearTabOrderCue(); CancelTabHover();
+		UpdateLayoutLockVisual();
+		if (save) SaveSettings();
+	}
+
+	private void UpdateLayoutLockVisual()
+	{
+		if (_layoutLockButton == null) return;
+		if (_layoutLockMenu != null)
+		{
+			bool[] values = { Settings.LockWindowSize, Settings.LockWindowPosition, Settings.LockItemOrder, Settings.LockStructure };
+			MenuItem[] items = _layoutLockMenu.Items.OfType<MenuItem>().ToArray();
+			for (int index = 0; index < Math.Min(values.Length, items.Length); index++) items[index].IsChecked = values[index];
+		}
+		_layoutLockButton.Content = CreateLockGlyph(Settings.LayoutLockEnabled);
+		_layoutLockButton.Background = new SolidColorBrush(Settings.LayoutLockEnabled ? System.Windows.Media.Color.FromArgb(105, 74, 77, 83) : System.Windows.Media.Color.FromArgb(55, 65, 68, 74));
+		List<string> active = new List<string>();
+		if (Settings.LayoutLockEnabled)
+		{
+			if (Settings.LockWindowSize) active.Add(LocManager.GetString("Lock_Size"));
+			if (Settings.LockWindowPosition) active.Add(LocManager.GetString("Lock_Position"));
+			if (Settings.LockItemOrder) active.Add(LocManager.GetString("Lock_Order"));
+			if (Settings.LockStructure) active.Add(LocManager.GetString("Lock_Structure"));
+		}
+		string state = LocManager.GetString(Settings.LayoutLockEnabled ? "Lock_Closed" : "Lock_Open");
+		_layoutLockButton.ToolTip = active.Count > 0 ? state + Environment.NewLine + string.Format(LocManager.GetString("Lock_Active"), string.Join(", ", active)) : state + Environment.NewLine + LocManager.GetString("Lock_None");
+		System.Windows.Automation.AutomationProperties.SetHelpText(_layoutLockButton, _layoutLockButton.ToolTip?.ToString() ?? state);
+	}
+
+	private void EditContextMenu_Opened(object sender, RoutedEventArgs e)
+	{
+		if (sender is not System.Windows.Controls.ContextMenu menu) return;
+		foreach (object entry in menu.Items)
+		{
+			if (entry is MenuItem item && (Equals(item.Tag, "StructureEdit") || Equals(item.Tag, "LaunchOptions")))
+			{
+				if (IsStructureLocked) item.Visibility = Visibility.Collapsed;
+				else item.ClearValue(UIElement.VisibilityProperty);
+			}
+		}
 	}
 
 	private void TabVisual_Loaded(object sender, RoutedEventArgs e)
@@ -2219,6 +2416,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void LocateMissingApp(AppItem app)
 	{
+		if (IsStructureLocked) return;
 		string? newPath = null;
 		if (Path.HasExtension(app.FilePath))
 		{
@@ -2322,6 +2520,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	public void SnapWindowToEdges(Window window)
 	{
+		if (IsWindowPositionLocked) return;
 		if (!Settings.SnapToEdges || window.WindowState != WindowState.Normal)
 		{
 			return;
@@ -2408,7 +2607,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuLock_Click(object sender, RoutedEventArgs e)
 	{
-		isLocked = !isLocked;
+		ToggleLayoutLock();
 	}
 
 	public void RegisterGlobalHotkey()
@@ -2479,7 +2678,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	private nint HwndHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
 	{
 		const int WM_SIZING = 0x0214;
-		if (msg == WM_SIZING && Settings.AdaptiveGridSnap && !_isApplyingWindowBounds && WindowState == WindowState.Normal && SelectedTab?.TabType == TabType.Shortcuts && !SelectedTab.IsListView && IconsList != null && lParam != IntPtr.Zero)
+		if (msg == WM_SIZING && !IsWindowSizeLocked && Settings.AdaptiveGridSnap && !_isApplyingWindowBounds && WindowState == WindowState.Normal && SelectedTab?.TabType == TabType.Shortcuts && !SelectedTab.IsListView && IconsList != null && lParam != IntPtr.Zero)
 		{
 			NativeRect rect = Marshal.PtrToStructure<NativeRect>(lParam);
 			int edge = wParam.ToInt32();
@@ -2753,7 +2952,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 				SelectedTab.NoteContent += text;
 				SaveApps();
 			}
-			else
+			else if (!IsStructureLocked)
 			{
 				string[] array2 = array;
 				foreach (string filePath in array2)
@@ -3203,6 +3402,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void MenuAdd_Click(object sender, RoutedEventArgs e)
 	{
+		if (IsStructureLocked) return;
 		Microsoft.Win32.OpenFileDialog openFileDialog = new Microsoft.Win32.OpenFileDialog();
 		openFileDialog.Filter = "Exe & Lnk|*.exe;*.lnk|All files|*.*";
 		if (openFileDialog.ShowDialog() == true)
@@ -3218,6 +3418,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private bool AddApp(string filePath, TabItemData targetTab, int? insertionIndex = null)
 	{
+		if (IsStructureLocked) return false;
 		try
 		{
 			if (targetTab.TabType == TabType.Notes)
@@ -3338,7 +3539,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void Window_InternalPreviewDrop(object sender, System.Windows.DragEventArgs e)
 	{
-		if (!isInternalDrag)
+		if (!isInternalDrag || IsItemOrderLocked)
 		{
 			return;
 		}
@@ -3765,6 +3966,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	public void ApplyLiveSettings()
 	{
+		RebuildLayoutLockMenu();
+		ApplyLayoutLockState(save: false);
 		UpdateAdaptiveLayout();
 		base.Topmost = Settings.IsAlwaysOnTop;
 		ManageAutoStart();

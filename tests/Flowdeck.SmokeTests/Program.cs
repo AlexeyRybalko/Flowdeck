@@ -27,6 +27,11 @@ internal static class Program
 		{
 			throw new InvalidOperationException("The safe row gap does not grow with hover enlargement.");
 		}
+		AppSettings lockDefaults = new AppSettings();
+		if (lockDefaults.LayoutLockEnabled || !lockDefaults.LockWindowSize || !lockDefaults.LockWindowPosition || !lockDefaults.LockItemOrder || !lockDefaults.LockStructure)
+		{
+			throw new InvalidOperationException("Layout-lock defaults are not migration-safe.");
+		}
 		MainWindow mainWindow = new MainWindow();
 		TabItemData firstTab = new TabItemData { Name = "First", TabType = TabType.Shortcuts, IsGridView = true };
 		TabItemData secondTab = new TabItemData { Name = "Second", TabType = TabType.Shortcuts, IsGridView = true };
@@ -141,6 +146,42 @@ internal static class Program
 		Button settingsButton = overlay.Children.OfType<Button>()
 			.FirstOrDefault(button => AutomationProperties.GetName(button) == "Settings")
 			?? throw new InvalidOperationException("Settings button was not created.");
+		Button lockButton = overlay.Children.OfType<Button>()
+			.FirstOrDefault(button => AutomationProperties.GetName(button) == "LayoutLock")
+			?? throw new InvalidOperationException("Layout-lock button was not created.");
+		if (lockButton.Content is not UIElement || lockButton.Content is TextBlock)
+		{
+			throw new InvalidOperationException("Layout-lock button is not rendered as a WPF vector glyph.");
+		}
+		if (lockButton.ContextMenu?.Items.OfType<MenuItem>().Count(item => item.IsCheckable) != 4)
+		{
+			throw new InvalidOperationException("Layout-lock context menu does not expose four independent restrictions.");
+		}
+		mainWindow.Settings.LayoutLockEnabled = true;
+		MethodInfo applyLayoutLock = typeof(MainWindow).GetMethod("ApplyLayoutLockState", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Layout-lock state applicator was not found.");
+		applyLayoutLock.Invoke(mainWindow, new object[] { false });
+		if (mainWindow.ResizeMode != ResizeMode.NoResize)
+		{
+			throw new InvalidOperationException("Window resizing was not disabled by the layout lock.");
+		}
+		Button addTabButton = (Button)(mainWindow.FindName("AddTabButton") ?? throw new InvalidOperationException("Add-tab button was not found."));
+		if (addTabButton.Visibility != Visibility.Collapsed || !mainWindow.IsCompactPositionLocked)
+		{
+			throw new InvalidOperationException("Structure or compact-position protection was not applied.");
+		}
+		MethodInfo completeTabMove = typeof(MainWindow).GetMethod("CompleteTabMove", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Tab move guard was not found.");
+		if (completeTabMove.Invoke(mainWindow, new object[] { firstTab, 2 }) is not false || mainWindow.Tabs[0] != firstTab)
+		{
+			throw new InvalidOperationException("Locked tab order could still be changed.");
+		}
+		mainWindow.Settings.LayoutLockEnabled = false;
+		applyLayoutLock.Invoke(mainWindow, new object[] { false });
+		if (mainWindow.ResizeMode != ResizeMode.CanResizeWithGrip || addTabButton.Visibility != Visibility.Visible)
+		{
+			throw new InvalidOperationException("Unlocking did not restore window and structure editing.");
+		}
 		Button[] compactButtons = overlay.Children.OfType<Button>()
 			.Where(button => AutomationProperties.GetName(button) == "CompactMode").ToArray();
 		if (compactButtons.Length != 1)
