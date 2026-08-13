@@ -107,7 +107,7 @@ public sealed class CompactLauncherWindow : Window
 
 	private void CompactWindow_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
 	{
-		if (e.LeftButton != MouseButtonState.Pressed || _wasDragged)
+		if (e.LeftButton != MouseButtonState.Pressed || _wasDragged || _mainWindow.IsCompactPositionLocked)
 		{
 			return;
 		}

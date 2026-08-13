@@ -95,12 +95,12 @@
     </ResourceDictionary>
   </FrameworkElement.Resources>
   <FrameworkElement.ContextMenu>
-    <ContextMenu>
-      <MenuItem Header="{DynamicResource Loc_MenuAdd}" Click="MenuAdd_Click" />
-      <MenuItem Header="Добавить ссылку" Click="MenuAddLink_Click" />
-      <MenuItem Header="Добавить разделитель" Click="MenuAddSeparator_Click" />
+    <ContextMenu Opened="EditContextMenu_Opened">
+      <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_MenuAdd}" Click="MenuAdd_Click" />
+      <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_MenuAddLink}" Click="MenuAddLink_Click" />
+      <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_MenuAddSeparator}" Click="MenuAddSeparator_Click" />
       <MenuItem Header="{DynamicResource Loc_MenuSettings}" Click="MenuSettings_Click" />
-      <MenuItem Header="{DynamicResource Loc_MenuLock}" Click="MenuLock_Click" />
+      <MenuItem x:Name="LayoutLockMenuItem" IsCheckable="True" Header="{DynamicResource Loc_MenuLock}" Click="MenuLock_Click" />
       <Separator />
       <MenuItem Name="RestartAdminMenuItem" Header="{DynamicResource Loc_MenuRestartAdmin}" Click="MenuRestartAsAdmin_Click" />
       <MenuItem Header="{DynamicResource Loc_MenuExit}" Click="MenuExit_Click" />
@@ -158,7 +158,7 @@
           <DataTemplate>
             <emoji:TextBlock Background="#00FFFFFF" AllowDrop="True" Text="{Binding Name}" MouseDown="Tab_MouseDown" Drop="Tab_Drop" DragOver="Tab_DragOver" DragLeave="Tab_DragLeave" PreviewMouseLeftButtonDown="Tab_PreviewMouseDown" PreviewMouseMove="Tab_PreviewMouseMove" Loaded="TabVisual_Loaded">
               <FrameworkElement.ContextMenu>
-                <ContextMenu>
+                <ContextMenu Opened="EditContextMenu_Opened">
                   <MenuItem Header="{DynamicResource Loc_View}">
                     <FrameworkElement.Style>
                       <Style TargetType="{x:Type MenuItem}">
@@ -175,15 +175,15 @@
                     <MenuItem Header="{DynamicResource Loc_List}" Click="ViewList_Click" />
                   </MenuItem>
                   <Separator />
-                  <MenuItem Header="{DynamicResource Loc_RenameTab}" Click="RenameTab_Click" />
-                  <MenuItem Header="{DynamicResource Loc_DeleteTab}" Click="DeleteTab_Click" />
+                  <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_RenameTab}" Click="RenameTab_Click" />
+                  <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_DeleteTab}" Click="DeleteTab_Click" />
                 </ContextMenu>
               </FrameworkElement.ContextMenu>
             </emoji:TextBlock>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ListBox>
-      <Button Grid.Column="1" Content="+" Width="35" Height="30" VerticalAlignment="Top" Background="#40000000" Foreground="#FFFFFFFF" BorderThickness="0" FontSize="16" Cursor="Hand" ToolTip="{DynamicResource Loc_AddTabTip}" Click="AddTabBtn_Click" />
+      <Button x:Name="AddTabButton" Grid.Column="1" Content="+" Width="35" Height="30" VerticalAlignment="Top" Background="#40000000" Foreground="#FFFFFFFF" BorderThickness="0" FontSize="16" Cursor="Hand" ToolTip="{DynamicResource Loc_AddTabTip}" Click="AddTabBtn_Click" />
     </Grid>
     <Grid Grid.Row="2">
       <ScrollViewer VerticalScrollBarVisibility="Hidden">
@@ -230,9 +230,9 @@
                   </Style>
                 </FrameworkElement.Style>
                 <FrameworkElement.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="{DynamicResource Loc_AppRename}" Click="MenuRenameApp_Click" />
-                    <MenuItem Header="{DynamicResource Loc_AppChangeIcon}" Click="MenuChangeIcon_Click">
+                  <ContextMenu Opened="EditContextMenu_Opened">
+                    <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_AppRename}" Click="MenuRenameApp_Click" />
+                    <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_AppChangeIcon}" Click="MenuChangeIcon_Click">
                       <FrameworkElement.Style>
                         <Style TargetType="{x:Type MenuItem}">
                           <Style.Triggers>
@@ -280,7 +280,7 @@
                       </FrameworkElement.Style>
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="{DynamicResource Loc_AppDelete}" Click="MenuRemoveApp_Click" />
+                    <MenuItem Tag="StructureEdit" Header="{DynamicResource Loc_AppDelete}" Click="MenuRemoveApp_Click" />
                     <MenuItem Header="{DynamicResource Loc_AppSymlink}" Click="MenuSymlinkApp_Click">
                       <FrameworkElement.Style>
                         <Style TargetType="{x:Type MenuItem}">

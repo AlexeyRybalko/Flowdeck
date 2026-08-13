@@ -70,6 +70,16 @@ public class AppSettings
 
 	public bool AdaptiveGridSnap { get; set; } = true;
 
+	public bool LayoutLockEnabled { get; set; }
+
+	public bool LockWindowSize { get; set; } = true;
+
+	public bool LockWindowPosition { get; set; } = true;
+
+	public bool LockItemOrder { get; set; } = true;
+
+	public bool LockStructure { get; set; } = true;
+
 	[JsonIgnore]
 	public double HoverScaleRaw => 1.0 + (double)HoverScale / 100.0;
 
