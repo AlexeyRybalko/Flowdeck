@@ -1,21 +1,85 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 
 namespace Flowdeck;
 
 public sealed class CompactLauncherWindow : Window
 {
+	[StructLayout(LayoutKind.Sequential)]
+	private struct NativeRect
+	{
+		public int Left;
+		public int Top;
+		public int Right;
+		public int Bottom;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct MonitorInfo
+	{
+		public int Size;
+		public NativeRect Monitor;
+		public NativeRect WorkArea;
+		public uint Flags;
+	}
+
+	private const int DwmExtendedFrameBounds = 9;
+	private const uint MonitorDefaultToNearest = 2;
+	private const int SwHide = 0;
+	private const int SwShowNoActivate = 4;
+
 	private readonly MainWindow _mainWindow;
 
 	private readonly Border _surface;
 
+	private readonly DispatcherTimer _fullscreenTimer;
+
 	private Point _mouseDownPosition;
 
 	private bool _wasDragged;
+
+	private int _fullscreenSamples;
+
+	private int _windowedSamples;
+
+	private bool _shouldBeAutoHidden;
+
+	private bool _isNativeHidden;
+
+	[DllImport("user32.dll")]
+	private static extern nint GetForegroundWindow();
+
+	[DllImport("user32.dll")]
+	private static extern bool GetWindowRect(nint window, out NativeRect rect);
+
+	[DllImport("user32.dll")]
+	private static extern bool IsIconic(nint window);
+
+	[DllImport("user32.dll")]
+	private static extern bool IsWindowVisible(nint window);
+
+	[DllImport("user32.dll")]
+	private static extern nint MonitorFromWindow(nint window, uint flags);
+
+	[DllImport("user32.dll", CharSet = CharSet.Auto)]
+	private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+	[DllImport("user32.dll")]
+	private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+	[DllImport("user32.dll")]
+	private static extern bool ShowWindow(nint window, int command);
+
+	[DllImport("dwmapi.dll")]
+	private static extern int DwmGetWindowAttribute(nint window, int attribute, out NativeRect value, int valueSize);
 
 	public CompactLauncherWindow(MainWindow mainWindow, double left, double top)
 	{
@@ -31,6 +95,7 @@ public sealed class CompactLauncherWindow : Window
 		AllowsTransparency = true;
 		Background = Brushes.Transparent;
 		ShowInTaskbar = false;
+		ShowActivated = false;
 		Topmost = true;
 		ToolTip = LocManager.CurrentLanguage == "ru" ? "Нажмите, чтобы развернуть. Перетащите к краю экрана, чтобы закрепить." : "Click to expand. Drag to a screen edge to snap.";
 
@@ -74,6 +139,180 @@ public sealed class CompactLauncherWindow : Window
 		MouseLeftButtonDown += CompactWindow_MouseLeftButtonDown;
 		MouseMove += CompactWindow_MouseMove;
 		MouseLeftButtonUp += CompactWindow_MouseLeftButtonUp;
+
+		_fullscreenTimer = new DispatcherTimer(DispatcherPriority.Background)
+		{
+			Interval = TimeSpan.FromMilliseconds(250)
+		};
+		_fullscreenTimer.Tick += (_, _) => EvaluateFullscreenVisibility();
+		Loaded += (_, _) =>
+		{
+			_fullscreenTimer.Start();
+			EvaluateFullscreenVisibility();
+		};
+		Closed += (_, _) =>
+		{
+			_fullscreenTimer.Stop();
+			BeginAnimation(OpacityProperty, null);
+		};
+	}
+
+	public void RefreshFullscreenBehavior()
+	{
+		_fullscreenSamples = 0;
+		_windowedSamples = 0;
+		if (!_mainWindow.Settings.HideCompactInFullscreen)
+		{
+			SetAutoHidden(false);
+			return;
+		}
+		EvaluateFullscreenVisibility();
+	}
+
+	private void EvaluateFullscreenVisibility()
+	{
+		if (!_mainWindow.Settings.HideCompactInFullscreen)
+		{
+			_fullscreenSamples = 0;
+			_windowedSamples = 0;
+			SetAutoHidden(false);
+			return;
+		}
+
+		bool fullscreen = IsFullscreenApplicationOnCapsuleMonitor();
+		if (fullscreen)
+		{
+			_windowedSamples = 0;
+			_fullscreenSamples++;
+			if (_fullscreenSamples >= 2)
+			{
+				SetAutoHidden(true);
+			}
+		}
+		else
+		{
+			_fullscreenSamples = 0;
+			_windowedSamples++;
+			if (_windowedSamples >= 2)
+			{
+				SetAutoHidden(false);
+			}
+		}
+	}
+
+	private bool IsFullscreenApplicationOnCapsuleMonitor()
+	{
+		try
+		{
+			nint foreground = GetForegroundWindow();
+			nint capsule = new WindowInteropHelper(this).Handle;
+			if (foreground == IntPtr.Zero || capsule == IntPtr.Zero || foreground == capsule || !IsWindowVisible(foreground) || IsIconic(foreground))
+			{
+				return false;
+			}
+
+			GetWindowThreadProcessId(foreground, out uint processId);
+			if (processId == (uint)Environment.ProcessId)
+			{
+				return false;
+			}
+
+			nint foregroundMonitor = MonitorFromWindow(foreground, MonitorDefaultToNearest);
+			nint capsuleMonitor = MonitorFromWindow(capsule, MonitorDefaultToNearest);
+			if (foregroundMonitor == IntPtr.Zero || foregroundMonitor != capsuleMonitor)
+			{
+				return false;
+			}
+
+			MonitorInfo monitorInfo = new() { Size = Marshal.SizeOf<MonitorInfo>() };
+			if (!GetMonitorInfo(foregroundMonitor, ref monitorInfo) || !TryGetVisibleWindowBounds(foreground, out NativeRect windowBounds))
+			{
+				return false;
+			}
+
+			Rect windowRect = new(windowBounds.Left, windowBounds.Top, windowBounds.Right - windowBounds.Left, windowBounds.Bottom - windowBounds.Top);
+			Rect monitorRect = new(monitorInfo.Monitor.Left, monitorInfo.Monitor.Top, monitorInfo.Monitor.Right - monitorInfo.Monitor.Left, monitorInfo.Monitor.Bottom - monitorInfo.Monitor.Top);
+			return CoversMonitorBounds(windowRect, monitorRect);
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	private static bool TryGetVisibleWindowBounds(nint window, out NativeRect bounds)
+	{
+		if (DwmGetWindowAttribute(window, DwmExtendedFrameBounds, out bounds, Marshal.SizeOf<NativeRect>()) == 0 && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top)
+		{
+			return true;
+		}
+		return GetWindowRect(window, out bounds) && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+	}
+
+	private static bool CoversMonitorBounds(Rect windowBounds, Rect monitorBounds)
+	{
+		const double tolerance = 4.0;
+		return Math.Abs(windowBounds.Left - monitorBounds.Left) <= tolerance &&
+			Math.Abs(windowBounds.Top - monitorBounds.Top) <= tolerance &&
+			Math.Abs(windowBounds.Right - monitorBounds.Right) <= tolerance &&
+			Math.Abs(windowBounds.Bottom - monitorBounds.Bottom) <= tolerance;
+	}
+
+	private void SetAutoHidden(bool hidden)
+	{
+		if (_shouldBeAutoHidden == hidden)
+		{
+			return;
+		}
+		_shouldBeAutoHidden = hidden;
+		IsHitTestVisible = !hidden;
+		BeginAnimation(OpacityProperty, null);
+
+		if (hidden)
+		{
+			DoubleAnimation fadeOut = new(Opacity, 0, TimeSpan.FromMilliseconds(120))
+			{
+				EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+			};
+			fadeOut.Completed += (_, _) =>
+			{
+				if (!_shouldBeAutoHidden)
+				{
+					return;
+				}
+				SetNativeVisibility(false);
+				BeginAnimation(OpacityProperty, null);
+				Opacity = 1;
+			};
+			BeginAnimation(OpacityProperty, fadeOut);
+			return;
+		}
+
+		if (_isNativeHidden)
+		{
+			Opacity = 0;
+			SetNativeVisibility(true);
+			DoubleAnimation fadeIn = new(0, 1, TimeSpan.FromMilliseconds(150))
+			{
+				EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+			};
+			BeginAnimation(OpacityProperty, fadeIn);
+		}
+		else
+		{
+			Opacity = 1;
+		}
+	}
+
+	private void SetNativeVisibility(bool visible)
+	{
+		nint handle = new WindowInteropHelper(this).Handle;
+		if (handle == IntPtr.Zero)
+		{
+			return;
+		}
+		ShowWindow(handle, visible ? SwShowNoActivate : SwHide);
+		_isNativeHidden = !visible;
 	}
 
 	private UIElement BuildGrip()

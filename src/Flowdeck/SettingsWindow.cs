@@ -45,6 +45,7 @@ public sealed class SettingsWindow : Window
 	private CheckBox _iconTwoLines = null!;
 	private CheckBox _listTwoLines = null!;
 	private CheckBox _startMinimized = null!;
+	private CheckBox _hideCompactInFullscreen = null!;
 	private CheckBox _topmost = null!;
 	private CheckBox _startup = null!;
 	private CheckBox _runAsAdmin = null!;
@@ -365,6 +366,7 @@ public sealed class SettingsWindow : Window
 
 		StackPanel window = new();
 		_startMinimized = AddCheck(window, T("Запускать в компактном состоянии", "Start in compact mode"), T("После запуска показывается минималистичная капсула.", "Show the minimal capsule after startup."));
+		_hideCompactInFullscreen = AddCheck(window, T("Скрывать капсулу в полноэкранных приложениях", "Hide capsule in fullscreen apps"), T("Капсула автоматически возвращается после выхода из полноэкранного режима.", "The capsule returns automatically after leaving fullscreen mode."));
 		_topmost = AddCheck(window, T("Показывать поверх остальных окон", "Always on top"), T("Лаунчер остаётся доступным во время работы.", "Keep the launcher available while working."));
 		_snapToEdges = AddCheck(window, T("Прилипание к краям экрана", "Snap to screen edges"), T("Окно и компактная капсула привязываются к краям и панели задач.", "Snap the window and capsule to edges and the taskbar."));
 		_adaptiveGridSnap = AddCheck(window, T("Магнит ширины сетки", "Grid width magnet"), T("Слегка удерживает ширину перед переносом иконок на новую строку.", "Briefly holds widths before icons wrap to a new row."));
@@ -989,6 +991,7 @@ public sealed class SettingsWindow : Window
 		_iconTwoLines.IsChecked = _main.Settings.IconTwoLines;
 		_listTwoLines.IsChecked = _main.Settings.ListTwoLines;
 		_startMinimized.IsChecked = _main.Settings.StartMinimized;
+		_hideCompactInFullscreen.IsChecked = _main.Settings.HideCompactInFullscreen;
 		_topmost.IsChecked = _main.Settings.IsAlwaysOnTop;
 		_startup.IsChecked = _main.Settings.RunAtStartup;
 		_runAsAdmin.IsChecked = _main.Settings.RunAsAdmin;
@@ -1035,6 +1038,7 @@ public sealed class SettingsWindow : Window
 		_main.Settings.IconTwoLines = _iconTwoLines.IsChecked == true;
 		_main.Settings.ListTwoLines = _listTwoLines.IsChecked == true;
 		_main.Settings.StartMinimized = _startMinimized.IsChecked == true;
+		_main.Settings.HideCompactInFullscreen = _hideCompactInFullscreen.IsChecked == true;
 		_main.Settings.IsAlwaysOnTop = _topmost.IsChecked == true;
 		_main.Settings.RunAtStartup = _startup.IsChecked == true;
 		_main.Settings.RunAsAdmin = _runAsAdmin.IsChecked == true;
