@@ -32,6 +32,18 @@ internal static class Program
 		{
 			throw new InvalidOperationException("Layout-lock defaults are not migration-safe.");
 		}
+		if (!lockDefaults.HideCompactInFullscreen)
+		{
+			throw new InvalidOperationException("Fullscreen capsule hiding must be enabled by default.");
+		}
+		MethodInfo coversMonitorBounds = typeof(CompactLauncherWindow).GetMethod("CoversMonitorBounds", BindingFlags.Static | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Fullscreen bounds detector was not found.");
+		bool exactFullscreen = (bool)(coversMonitorBounds.Invoke(null, new object[] { new Rect(0, 0, 1920, 1080), new Rect(0, 0, 1920, 1080) }) ?? false);
+		bool maximizedWorkArea = (bool)(coversMonitorBounds.Invoke(null, new object[] { new Rect(0, 0, 1920, 1040), new Rect(0, 0, 1920, 1080) }) ?? false);
+		if (!exactFullscreen || maximizedWorkArea)
+		{
+			throw new InvalidOperationException("Fullscreen bounds detection confuses fullscreen and maximized windows.");
+		}
 		MainWindow mainWindow = new MainWindow();
 		TabItemData firstTab = new TabItemData { Name = "First", TabType = TabType.Shortcuts, IsGridView = true };
 		TabItemData secondTab = new TabItemData { Name = "Second", TabType = TabType.Shortcuts, IsGridView = true };
@@ -312,6 +324,12 @@ internal static class Program
 		settingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 		SettingsWindow settingsWindow = Application.Current.Windows.OfType<SettingsWindow>().FirstOrDefault()
 			?? throw new InvalidOperationException("Settings button did not open the settings window.");
+		CheckBox fullscreenCapsuleSetting = (CheckBox)(typeof(SettingsWindow).GetField("_hideCompactInFullscreen", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(settingsWindow)
+			?? throw new InvalidOperationException("Fullscreen capsule setting was not created."));
+		if (fullscreenCapsuleSetting.IsChecked != true)
+		{
+			throw new InvalidOperationException("Fullscreen capsule setting does not reflect its enabled default.");
+		}
 		MethodInfo minimizeClick = typeof(MainWindow).GetMethod("MinimizeBtn_Click", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new InvalidOperationException("Compact-mode handler was not found.");
 		minimizeClick.Invoke(mainWindow, new object[]
@@ -329,6 +347,20 @@ internal static class Program
 		{
 			throw new InvalidOperationException("Minimize button did not switch to capsule mode.");
 		}
+		MethodInfo setAutoHidden = typeof(CompactLauncherWindow).GetMethod("SetAutoHidden", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Capsule fullscreen visibility state was not found.");
+		setAutoHidden.Invoke(compactWindow, new object[] { true });
+		if (compactWindow.IsHitTestVisible)
+		{
+			throw new InvalidOperationException("Auto-hidden capsule still intercepts pointer input.");
+		}
+		mainWindow.Settings.HideCompactInFullscreen = false;
+		((CompactLauncherWindow)compactWindow).RefreshFullscreenBehavior();
+		if (!compactWindow.IsHitTestVisible)
+		{
+			throw new InvalidOperationException("Disabling fullscreen hiding did not restore capsule input.");
+		}
+		mainWindow.Settings.HideCompactInFullscreen = true;
 		FieldInfo dropInsertionIndex = typeof(MainWindow).GetField("_dropInsertionIndex", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new InvalidOperationException("Drop insertion state was not found.");
 		dropInsertionIndex.SetValue(mainWindow, 3);

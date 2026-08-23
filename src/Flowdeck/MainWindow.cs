@@ -3966,6 +3966,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	public void ApplyLiveSettings()
 	{
+		compactWindow?.RefreshFullscreenBehavior();
 		RebuildLayoutLockMenu();
 		ApplyLayoutLockState(save: false);
 		UpdateAdaptiveLayout();

@@ -30,6 +30,8 @@ public class AppSettings
 
 	public bool StartMinimized { get; set; }
 
+	public bool HideCompactInFullscreen { get; set; } = true;
+
 	public bool ShowLabels { get; set; } = true;
 
 	public bool IconTwoLines { get; set; } = true;
