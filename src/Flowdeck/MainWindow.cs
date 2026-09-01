@@ -151,6 +151,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private bool _isApplyingWindowBounds;
 
+	private readonly object _settingsSaveGate = new();
+
+	private readonly DispatcherTimer _windowBoundsSaveTimer;
+
+	private bool _isClosing;
+
 	private int _lastGridColumnCount = -1;
 
 	private int _snappedGridWidthPx = -1;
@@ -309,10 +315,22 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		ApplyLayoutLockState(save: false);
 		base.Topmost = Settings.IsAlwaysOnTop;
 		ApplyWindowBounds();
+		_windowBoundsSaveTimer = new DispatcherTimer(DispatcherPriority.Background)
+		{
+			Interval = TimeSpan.FromMilliseconds(450)
+		};
+		_windowBoundsSaveTimer.Tick += (_, _) =>
+		{
+			_windowBoundsSaveTimer.Stop();
+			if (!_isClosing) SaveWindowBounds();
+		};
 		base.SizeChanged += delegate
 		{
 			UpdateAdaptiveLayout();
+			ScheduleWindowBoundsSave();
 		};
+		base.LocationChanged += (_, _) => ScheduleWindowBoundsSave();
+		base.StateChanged += (_, _) => ScheduleWindowBoundsSave();
 		if (Settings.RunAsAdmin && !IsAdministrator())
 		{
 			RestartAsAdmin();
@@ -2669,10 +2687,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		base.OnSourceInitialized(e);
 		HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(HwndHook);
 		RegisterGlobalHotkey();
-		System.Windows.Application.Current.SessionEnding += delegate
-		{
-			SaveWindowBounds();
-		};
+		System.Windows.Application.Current.SessionEnding += (_, _) => PersistForShutdown();
 	}
 
 	private nint HwndHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -2851,6 +2866,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	protected override void OnClosed(EventArgs e)
 	{
+		_isClosing = true;
+		_windowBoundsSaveTimer.Stop();
 		SaveWindowBounds();
 		SaveApps();
 		compactWindow?.Close();
@@ -3690,8 +3707,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			return;
 		}
 		ClearSelection();
-		int visibleIndex = GetVisibleSelectableApps().IndexOf(dataContext);
-		SetKeyboardFocusedApp(visibleIndex);
+		SetKeyboardFocusedApp(-1);
 		if (dataContext.ClickMode == AppLaunchClickMode.Double && e.ClickCount < 2)
 		{
 			e.Handled = true;
@@ -3751,6 +3767,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 				}
 			}
 			Process.Start(startInfo);
+			SetKeyboardFocusedApp(-1);
 		}
 		catch (Exception ex)
 		{
@@ -4013,7 +4030,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 					throw new InvalidDataException(LocManager.CurrentLanguage == "ru" ? "Файл не содержит корректную конфигурацию лаунчера." : "The file does not contain a valid launcher configuration.");
 				}
 				CreateConfigurationBackup("before-import");
-				File.Copy(openFileDialog.FileName, appsFilePath, overwrite: true);
+				ReliableFileStore.WriteText(appsFilePath, importJson);
 				LoadApps();
 				System.Windows.MessageBox.Show(LocManager.GetString("Loc_MsgImportSuccess"), "Success", MessageBoxButton.OK, MessageBoxImage.Asterisk);
 			}
@@ -4133,14 +4150,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 					File.WriteAllBytes(destination, ReadZipEntry(entries, iconPath));
 					app.CustomIconPath = destination;
 				}
-				File.WriteAllText(appsFilePath, JsonSerializer.Serialize(apps));
+				ReliableFileStore.WriteJson(appsFilePath, apps);
 			}
 			if (importSettings)
 			{
 				AppSettings imported = JsonSerializer.Deserialize<AppSettings>(ReadZipEntry(entries, "settings.json")) ?? throw new InvalidDataException("Invalid settings.json");
 				imported.WindowTop = Settings.WindowTop; imported.WindowLeft = Settings.WindowLeft; imported.WindowWidth = Settings.WindowWidth; imported.WindowHeight = Settings.WindowHeight;
 				imported.CompactTop = Settings.CompactTop; imported.CompactLeft = Settings.CompactLeft; imported.RunAtStartup = Settings.RunAtStartup; imported.RunAsAdmin = Settings.RunAsAdmin;
-				File.WriteAllText(settingsFilePath, JsonSerializer.Serialize(imported));
+				NormalizeLoadedSettings(imported);
+				ReliableFileStore.WriteJson(settingsFilePath, imported);
 			}
 			if (importSettings) LoadSettings();
 			if (importApps) LoadApps();
@@ -4222,23 +4240,39 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		}
 	}
 
+	private void ScheduleWindowBoundsSave()
+	{
+		if (_isApplyingWindowBounds || _isClosing || !IsLoaded) return;
+		_windowBoundsSaveTimer.Stop();
+		_windowBoundsSaveTimer.Start();
+	}
+
+	private void PersistForShutdown()
+	{
+		_windowBoundsSaveTimer.Stop();
+		SaveWindowBounds();
+		SaveApps();
+	}
+
 	private void SaveWindowBounds()
 	{
-		if (base.WindowState == WindowState.Normal)
+		if (TryGetWindowBoundsToSave(out Rect bounds))
 		{
-			Settings.WindowTop = base.Top;
-			Settings.WindowLeft = base.Left;
-			Settings.WindowWidth = base.ActualWidth;
-			Settings.WindowHeight = base.ActualHeight;
-		}
-		else
-		{
-			Settings.WindowTop = base.RestoreBounds.Top;
-			Settings.WindowLeft = base.RestoreBounds.Left;
-			Settings.WindowWidth = base.RestoreBounds.Width;
-			Settings.WindowHeight = base.RestoreBounds.Height;
+			Settings.WindowTop = bounds.Top;
+			Settings.WindowLeft = bounds.Left;
+			Settings.WindowWidth = bounds.Width;
+			Settings.WindowHeight = bounds.Height;
 		}
 		SaveSettings();
+	}
+
+	private bool TryGetWindowBoundsToSave(out Rect bounds)
+	{
+		bounds = base.WindowState == WindowState.Normal
+			? new Rect(base.Left, base.Top, base.ActualWidth, base.ActualHeight)
+			: base.RestoreBounds;
+		return IsFinite(bounds.Left) && IsFinite(bounds.Top) && IsFinite(bounds.Width) && IsFinite(bounds.Height) &&
+			bounds.Width >= 160 && bounds.Height >= 100;
 	}
 
 	private void ApplyWindowBounds()
@@ -4246,26 +4280,25 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		_isApplyingWindowBounds = true;
 		try
 		{
-		if (!double.IsNaN(Settings.WindowTop) && !double.IsNaN(Settings.WindowLeft))
-		{
 			double virtualScreenWidth = SystemParameters.VirtualScreenWidth;
 			double virtualScreenHeight = SystemParameters.VirtualScreenHeight;
 			double virtualScreenLeft = SystemParameters.VirtualScreenLeft;
 			double virtualScreenTop = SystemParameters.VirtualScreenTop;
-			if (Settings.WindowLeft >= virtualScreenLeft && Settings.WindowLeft < virtualScreenLeft + virtualScreenWidth && Settings.WindowTop >= virtualScreenTop && Settings.WindowTop < virtualScreenTop + virtualScreenHeight)
+			double width = IsFinite(Settings.WindowWidth) && Settings.WindowWidth > 0
+				? Math.Clamp(Settings.WindowWidth, 280, Math.Max(280, virtualScreenWidth))
+				: 400;
+			double height = IsFinite(Settings.WindowHeight) && Settings.WindowHeight > 0
+				? Math.Clamp(Settings.WindowHeight, 140, Math.Max(140, virtualScreenHeight))
+				: 450;
+			base.Width = width;
+			base.Height = height;
+			if (IsFinite(Settings.WindowTop) && IsFinite(Settings.WindowLeft))
 			{
-				base.Top = Settings.WindowTop;
-				base.Left = Settings.WindowLeft;
+				double minimumVisibleWidth = Math.Min(80, width);
+				double minimumVisibleHeight = Math.Min(40, height);
+				base.Left = Math.Clamp(Settings.WindowLeft, virtualScreenLeft - width + minimumVisibleWidth, virtualScreenLeft + virtualScreenWidth - minimumVisibleWidth);
+				base.Top = Math.Clamp(Settings.WindowTop, virtualScreenTop - height + minimumVisibleHeight, virtualScreenTop + virtualScreenHeight - minimumVisibleHeight);
 			}
-		}
-		if (Settings.WindowWidth > 0.0)
-		{
-			base.Width = Settings.WindowWidth;
-		}
-		if (Settings.WindowHeight > 0.0)
-		{
-			base.Height = Settings.WindowHeight;
-		}
 		}
 		finally
 		{
@@ -4277,11 +4310,15 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	{
 		try
 		{
-			string contents = JsonSerializer.Serialize(Settings);
-			File.WriteAllText(settingsFilePath, contents);
+			lock (_settingsSaveGate)
+			{
+				NormalizeSettingsForPersistence();
+				ReliableFileStore.WriteJson(settingsFilePath, Settings);
+			}
 		}
-		catch
+		catch (Exception ex)
 		{
+			LogPersistenceError("save-settings", ex);
 		}
 	}
 
@@ -4289,19 +4326,71 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	{
 		try
 		{
-			if (File.Exists(settingsFilePath))
+			if (ReliableFileStore.TryReadJson(settingsFilePath, static settings => settings != null, out AppSettings? appSettings, out bool recovered) && appSettings != null)
 			{
-				AppSettings appSettings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(settingsFilePath));
-				if (appSettings != null)
-				{
-					Settings = appSettings;
-				}
+				Settings = appSettings;
+				NormalizeLoadedSettings(Settings);
+				if (recovered) LogPersistenceEvent("Восстановлен launcher_settings.json из резервной копии.");
 			}
+			else if (File.Exists(settingsFilePath) || File.Exists(ReliableFileStore.GetBackupPath(settingsFilePath)))
+			{
+				LogPersistenceEvent("Не удалось прочитать launcher_settings.json и его резервную копию; использованы безопасные настройки текущего запуска.");
+			}
+		}
+		catch (Exception ex)
+		{
+			LogPersistenceError("load-settings", ex);
+		}
+	}
+
+	private void NormalizeSettingsForPersistence()
+	{
+		NormalizeLoadedSettings(Settings);
+		if (!IsFinite(Settings.WindowTop) || !IsFinite(Settings.WindowLeft))
+		{
+			Rect workArea = SystemParameters.WorkArea;
+			Settings.WindowLeft = workArea.Left + Math.Max(0, (workArea.Width - Settings.WindowWidth) / 2);
+			Settings.WindowTop = workArea.Top + Math.Max(0, (workArea.Height - Settings.WindowHeight) / 2);
+		}
+		if (!IsFinite(Settings.CompactLeft) || !IsFinite(Settings.CompactTop))
+		{
+			Rect workArea = SystemParameters.WorkArea;
+			Settings.CompactLeft = Math.Clamp(Settings.WindowLeft + Settings.WindowWidth - 50, workArea.Left, Math.Max(workArea.Left, workArea.Right - 46));
+			Settings.CompactTop = Math.Clamp(Settings.WindowTop, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - 34));
+		}
+	}
+
+	private static void NormalizeLoadedSettings(AppSettings settings)
+	{
+		settings.Language = settings.Language == "ru" ? "ru" : "en";
+		settings.IconSize = IsFinite(settings.IconSize) ? Math.Clamp(settings.IconSize, 32, 112) : 64;
+		settings.IconSpacing = IsFinite(settings.IconSpacing) ? Math.Clamp(settings.IconSpacing, 2, 32) : 10;
+		settings.HoverScale = Math.Clamp(settings.HoverScale, 0, 30);
+		settings.BackgroundOpacity = IsFinite(settings.BackgroundOpacity) ? Math.Clamp(settings.BackgroundOpacity, 0.2, 1.0) : 1.0;
+		settings.WindowWidth = IsFinite(settings.WindowWidth) && settings.WindowWidth >= 160 ? settings.WindowWidth : 400;
+		settings.WindowHeight = IsFinite(settings.WindowHeight) && settings.WindowHeight >= 100 ? settings.WindowHeight : 450;
+		if (!IsFinite(settings.WindowTop)) settings.WindowTop = double.NaN;
+		if (!IsFinite(settings.WindowLeft)) settings.WindowLeft = double.NaN;
+		if (!IsFinite(settings.CompactTop)) settings.CompactTop = double.NaN;
+		if (!IsFinite(settings.CompactLeft)) settings.CompactLeft = double.NaN;
+		settings.SymlinkHistory ??= new List<string>();
+	}
+
+	private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
+
+	private void LogPersistenceEvent(string message)
+	{
+		try
+		{
+			File.AppendAllText(Path.Combine(savedDirectoryPath, "flowdeck-storage.log"), $"{DateTime.Now:O} {message}{Environment.NewLine}");
 		}
 		catch
 		{
 		}
 	}
+
+	private void LogPersistenceError(string operation, Exception exception) =>
+		LogPersistenceEvent($"{operation}: {exception.GetType().Name}: {exception.Message}");
 
 	private void SaveApps(string? customPath = null)
 	{
@@ -4339,11 +4428,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 				}
 				list.Add(tabConfigItem);
 			}
-			string contents = JsonSerializer.Serialize(list);
-			File.WriteAllText(path, contents);
+			ReliableFileStore.WriteJson(path, list, keepBackup: customPath == null);
 		}
-		catch
+		catch (Exception ex)
 		{
+			LogPersistenceError("save-apps", ex);
 		}
 	}
 
@@ -4351,74 +4440,70 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	{
 		try
 		{
-			Tabs.Clear();
-			if (!File.Exists(appsFilePath))
+			if (!ReliableFileStore.TryReadJson(
+				appsFilePath,
+				static list => list.Count > 0 && list.All(tab => tab.Apps != null),
+				out List<TabConfigItem>? list,
+				out bool recovered) || list == null)
 			{
+				if (File.Exists(appsFilePath) || File.Exists(ReliableFileStore.GetBackupPath(appsFilePath)))
+					LogPersistenceEvent("Не удалось прочитать apps_config.json и его резервную копию; текущая раскладка не заменена.");
 				return;
 			}
-			string json = File.ReadAllText(appsFilePath);
-			try
+			if (recovered) LogPersistenceEvent("Восстановлен apps_config.json из резервной копии.");
+			Tabs.Clear();
+			foreach (TabConfigItem item in list)
 			{
-				List<TabConfigItem> list = JsonSerializer.Deserialize<List<TabConfigItem>>(json);
-				if (list == null || list.Count <= 0 || list[0].Apps == null)
+				TabItemData tabItemData = new TabItemData
+			{
+					Name = item.Name,
+					IsListView = item.IsListView,
+					IsGridView = item.TabType == TabType.Shortcuts && !item.IsListView,
+					TabType = item.TabType,
+					NoteContent = (item.NoteContent ?? string.Empty),
+					NoteDocument = (item.NoteDocument ?? string.Empty)
+				};
+				foreach (AppConfigItem app in item.Apps)
 				{
-					return;
-				}
-				foreach (TabConfigItem item in list)
-				{
-					TabItemData tabItemData = new TabItemData
+					AppItem appItem = new AppItem
 					{
-						Name = item.Name,
-						IsListView = item.IsListView,
-						IsGridView = item.TabType == TabType.Shortcuts && !item.IsListView,
-						TabType = item.TabType,
-						NoteContent = (item.NoteContent ?? string.Empty),
-						NoteDocument = (item.NoteDocument ?? string.Empty)
+						FilePath = (app.FilePath ?? string.Empty),
+						CustomIconPath = (app.CustomIconPath ?? string.Empty),
+						CustomIconIndex = app.CustomIconIndex,
+						Name = app.Name,
+						Arguments = app.Arguments ?? string.Empty,
+						WorkingDirectory = app.WorkingDirectory ?? string.Empty,
+						RunAsAdministrator = app.RunAsAdministrator,
+						LaunchMinimized = app.LaunchMinimized,
+						ClickMode = app.ClickMode,
+						MaxLabelLength = Settings.MaxLabelLength,
+						MaxLabelLengthList = Settings.MaxLabelLengthList,
+						IconTwoLines = Settings.IconTwoLines,
+						ListTwoLines = Settings.ListTwoLines,
+						IsSeparator = app.IsSeparator,
+						IsLink = app.IsLink,
+						IsMissing = !app.IsSeparator && !app.IsLink &&
+							!File.Exists(Environment.ExpandEnvironmentVariables(app.FilePath ?? string.Empty)) &&
+							!Directory.Exists(Environment.ExpandEnvironmentVariables(app.FilePath ?? string.Empty))
 					};
-					foreach (AppConfigItem app in item.Apps)
+					if (!app.IsSeparator)
 					{
-						AppItem appItem = new AppItem
+						string text = Environment.ExpandEnvironmentVariables(app.CustomIconPath ?? string.Empty);
+						string path = ((!string.IsNullOrWhiteSpace(text) && (File.Exists(text) || Directory.Exists(text))) ? text : app.FilePath);
+						appItem.IconSource = GetIconFromPath(path, appItem.CustomIconIndex);
+						if (string.IsNullOrWhiteSpace(appItem.Name))
 						{
-							FilePath = (app.FilePath ?? string.Empty),
-							CustomIconPath = (app.CustomIconPath ?? string.Empty),
-							CustomIconIndex = app.CustomIconIndex,
-							Name = app.Name,
-							Arguments = app.Arguments ?? string.Empty,
-							WorkingDirectory = app.WorkingDirectory ?? string.Empty,
-							RunAsAdministrator = app.RunAsAdministrator,
-							LaunchMinimized = app.LaunchMinimized,
-							ClickMode = app.ClickMode,
-							MaxLabelLength = Settings.MaxLabelLength,
-							MaxLabelLengthList = Settings.MaxLabelLengthList,
-							IconTwoLines = Settings.IconTwoLines,
-							ListTwoLines = Settings.ListTwoLines,
-							IsSeparator = app.IsSeparator,
-							IsLink = app.IsLink,
-							IsMissing = !app.IsSeparator && !app.IsLink &&
-								!File.Exists(Environment.ExpandEnvironmentVariables(app.FilePath ?? string.Empty)) &&
-								!Directory.Exists(Environment.ExpandEnvironmentVariables(app.FilePath ?? string.Empty))
-						};
-						if (!app.IsSeparator)
-						{
-							string text = Environment.ExpandEnvironmentVariables(app.CustomIconPath ?? string.Empty);
-							string path = ((!string.IsNullOrWhiteSpace(text) && (File.Exists(text) || Directory.Exists(text))) ? text : app.FilePath);
-							appItem.IconSource = GetIconFromPath(path, appItem.CustomIconIndex);
-							if (string.IsNullOrWhiteSpace(appItem.Name))
-							{
-								appItem.Name = Path.GetFileNameWithoutExtension(app.FilePath);
-							}
+							appItem.Name = Path.GetFileNameWithoutExtension(app.FilePath);
 						}
-						tabItemData.Apps.Add(appItem);
 					}
-					Tabs.Add(tabItemData);
+					tabItemData.Apps.Add(appItem);
 				}
-			}
-			catch
-			{
+				Tabs.Add(tabItemData);
 			}
 		}
-		catch
+		catch (Exception ex)
 		{
+			LogPersistenceError("load-apps", ex);
 		}
 	}
 

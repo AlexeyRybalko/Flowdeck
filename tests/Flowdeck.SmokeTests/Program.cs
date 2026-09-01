@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -154,6 +155,18 @@ internal static class Program
 		}
 		mainWindow.Height = 570;
 		mainWindow.UpdateLayout();
+		MethodInfo setKeyboardFocusedApp = typeof(MainWindow).GetMethod("SetKeyboardFocusedApp", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Keyboard app focus handler was not found.");
+		setKeyboardFocusedApp.Invoke(mainWindow, new object[] { 0 });
+		if (!firstTab.Apps.Where(app => !app.IsSeparator).First().IsKeyboardFocused)
+		{
+			throw new InvalidOperationException("Keyboard navigation did not highlight the focused application.");
+		}
+		setKeyboardFocusedApp.Invoke(mainWindow, new object[] { -1 });
+		if (firstTab.Apps.Any(app => app.IsKeyboardFocused))
+		{
+			throw new InvalidOperationException("Clearing launch focus left an application highlighted.");
+		}
 		Grid overlay = header.Child as Grid ?? throw new InvalidOperationException("Adaptive header was not created.");
 		Button settingsButton = overlay.Children.OfType<Button>()
 			.FirstOrDefault(button => AutomationProperties.GetName(button) == "Settings")
@@ -392,6 +405,21 @@ internal static class Program
 		restoreService.Restore(newest, true, false);
 		if (File.ReadAllText(appsPath) != "[]") throw new InvalidOperationException("Selective restore did not restore applications.");
 		Directory.Delete(restoreRoot, true);
+		string reliableRoot = Path.Combine(Path.GetTempPath(), "flowdeck-reliable-store-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(reliableRoot);
+		string reliableSettingsPath = Path.Combine(reliableRoot, "launcher_settings.json");
+		ReliableFileStore.WriteJson(reliableSettingsPath, new AppSettings { BackgroundOpacity = 0.73, WindowTop = 101, WindowLeft = 202, CompactTop = 303, CompactLeft = 404 });
+		ReliableFileStore.WriteJson(reliableSettingsPath, new AppSettings { BackgroundOpacity = 0.58, WindowTop = 111, WindowLeft = 222, CompactTop = 333, CompactLeft = 444 });
+		File.WriteAllText(reliableSettingsPath, "{ interrupted write");
+		if (!ReliableFileStore.TryReadJson(reliableSettingsPath, static settings => settings.BackgroundOpacity > 0, out AppSettings? recoveredSettings, out bool recoveredFromBackup) ||
+			!recoveredFromBackup || recoveredSettings == null || Math.Abs(recoveredSettings.BackgroundOpacity - 0.73) > 0.001)
+		{
+			throw new InvalidOperationException("Settings were not recovered from the last valid backup after a truncated write.");
+		}
+		_ = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(reliableSettingsPath))
+			?? throw new InvalidOperationException("Recovered settings were not written back as valid JSON.");
+		if (!File.Exists(reliableSettingsPath + ".corrupt")) throw new InvalidOperationException("Corrupt settings were not preserved for diagnostics.");
+		Directory.Delete(reliableRoot, true);
 		DispatcherTimer timer = new DispatcherTimer
 		{
 			Interval = TimeSpan.FromSeconds(2)
