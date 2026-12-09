@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.IO;
@@ -14,7 +15,7 @@ using Flowdeck;
 internal static class Program
 {
 	[STAThread]
-	private static void Main()
+	private static void Main(string[] args)
 	{
 		Application application = new Application();
 		AppSettings rowSpacingSettings = new AppSettings { IconSize = 64, IconSpacing = 10, HoverScale = 19, ShowLabels = true, IconTwoLines = true };
@@ -36,6 +37,27 @@ internal static class Program
 		if (!lockDefaults.HideCompactInFullscreen)
 		{
 			throw new InvalidOperationException("Fullscreen capsule hiding must be enabled by default.");
+		}
+		Type systemWindowBehavior = typeof(MainWindow).Assembly.GetType("Flowdeck.SystemWindowBehavior")
+			?? throw new InvalidOperationException("System-window behavior helper was not found.");
+		if (typeof(MainWindow).Assembly.GetType("Flowdeck.DesktopForegroundWatcher") != null)
+		{
+			throw new InvalidOperationException("Desktop foreground watching must not trigger compact mode.");
+		}
+		MethodInfo isSystemMinimizeCommand = systemWindowBehavior.GetMethod("IsSystemMinimizeCommand", BindingFlags.Static | BindingFlags.Public)
+			?? throw new InvalidOperationException("System minimize detector was not found.");
+		if (isSystemMinimizeCommand.Invoke(null, new object[] { 0x0112, (nint)0xF020 }) is not true ||
+			isSystemMinimizeCommand.Invoke(null, new object[] { 0x0112, (nint)0xF030 }) is not false)
+		{
+			throw new InvalidOperationException("System minimize commands are not filtered correctly.");
+		}
+		MethodInfo isDesktopWindowClass = systemWindowBehavior.GetMethod("IsDesktopWindowClass", BindingFlags.Static | BindingFlags.Public)
+			?? throw new InvalidOperationException("Desktop foreground detector was not found.");
+		if (isDesktopWindowClass.Invoke(null, new object[] { "Progman" }) is not true ||
+			isDesktopWindowClass.Invoke(null, new object[] { "WorkerW" }) is not true ||
+			isDesktopWindowClass.Invoke(null, new object[] { "Chrome_WidgetWin_1" }) is not false)
+		{
+			throw new InvalidOperationException("Desktop foreground window classes are not detected correctly.");
 		}
 		MethodInfo coversMonitorBounds = typeof(CompactLauncherWindow).GetMethod("CoversMonitorBounds", BindingFlags.Static | BindingFlags.NonPublic)
 			?? throw new InvalidOperationException("Fullscreen bounds detector was not found.");
@@ -201,6 +223,10 @@ internal static class Program
 		{
 			throw new InvalidOperationException("Locked tab order could still be changed.");
 		}
+		if (args.Contains("--launch-calculator"))
+		{
+			CheckWindowsSearch(mainWindow, searchBox, firstTab, launchCalculator: true);
+		}
 		mainWindow.Settings.LayoutLockEnabled = false;
 		applyLayoutLock.Invoke(mainWindow, new object[] { false });
 		if (mainWindow.ResizeMode != ResizeMode.CanResizeWithGrip || addTabButton.Visibility != Visibility.Visible)
@@ -345,6 +371,17 @@ internal static class Program
 		}
 		MethodInfo minimizeClick = typeof(MainWindow).GetMethod("MinimizeBtn_Click", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new InvalidOperationException("Compact-mode handler was not found.");
+		MethodInfo windowHook = typeof(MainWindow).GetMethod("HwndHook", BindingFlags.Instance | BindingFlags.NonPublic)
+			?? throw new InvalidOperationException("Main window message hook was not found.");
+		object[] minimizeMessageArguments = { IntPtr.Zero, 0x0112, (nint)0xF020, IntPtr.Zero, false };
+		windowHook.Invoke(mainWindow, minimizeMessageArguments);
+		application.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+		if (minimizeMessageArguments[4] is not true ||
+			typeof(MainWindow).GetField("compactWindow", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(mainWindow) != null ||
+			!mainWindow.IsVisible)
+		{
+			throw new InvalidOperationException("A system minimize command unexpectedly entered compact mode.");
+		}
 		minimizeClick.Invoke(mainWindow, new object[]
 		{
 			mainWindow,
@@ -359,6 +396,12 @@ internal static class Program
 		if (!compactWindow.IsVisible || mainWindow.WindowState == WindowState.Minimized)
 		{
 			throw new InvalidOperationException("Minimize button did not switch to capsule mode.");
+		}
+		compactWindow.WindowState = WindowState.Minimized;
+		application.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+		if (compactWindow.WindowState == WindowState.Minimized)
+		{
+			throw new InvalidOperationException("A direct shell minimize left the compact capsule hidden.");
 		}
 		MethodInfo setAutoHidden = typeof(CompactLauncherWindow).GetMethod("SetAutoHidden", BindingFlags.Instance | BindingFlags.NonPublic)
 			?? throw new InvalidOperationException("Capsule fullscreen visibility state was not found.");
@@ -434,5 +477,57 @@ internal static class Program
 		timer.Start();
 		application.Run();
 		Console.WriteLine("SEARCH_LAYOUT_HEADER_DROP_BACKUP_SETTINGS_SMOKE_PASS");
+	}
+	private static void CheckWindowsSearch(MainWindow mainWindow, TextBox searchBox, TabItemData homeTab, bool launchCalculator)
+	{
+		const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+		FieldInfo refreshing = typeof(MainWindow).GetField("_windowsAppsRefreshing", privateInstance)!;
+		DispatcherFrame frame = new();
+		DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(25) };
+		DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+		timer.Tick += (_, _) => frame.Continue = (bool)refreshing.GetValue(mainWindow)! && DateTime.UtcNow < deadline;
+		timer.Start();
+		Dispatcher.PushFrame(frame);
+		timer.Stop();
+
+		IReadOnlyList<AppItem> catalog = (IReadOnlyList<AppItem>)typeof(MainWindow).GetField("_windowsApps", privateInstance)!.GetValue(mainWindow)!;
+		PropertyInfo appId = typeof(AppItem).GetProperty("WindowsAppId", privateInstance)!;
+		AppItem calculator = catalog.FirstOrDefault(app => (appId.GetValue(app) as string)?.StartsWith("Microsoft.WindowsCalculator_", StringComparison.OrdinalIgnoreCase) == true);
+		AppItem installedApp = calculator ?? catalog.FirstOrDefault()
+			?? throw new InvalidOperationException("No Windows apps were loaded into the search catalog.");
+		int homeCount = homeTab.Apps.Count;
+		int tabCount = mainWindow.Tabs.Count;
+		searchBox.Text = installedApp.Name;
+		mainWindow.UpdateLayout();
+		mainWindow.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+		if (mainWindow.SelectedTab?.Apps.Contains(installedApp) != true || installedApp.SearchSourceTab != "Windows")
+		{
+			throw new InvalidOperationException("An installed Windows app did not appear in the results.");
+		}
+		if (installedApp.IconSource == null)
+		{
+			throw new InvalidOperationException("The Windows search result did not load an icon.");
+		}
+		if (launchCalculator)
+		{
+			if (installedApp != calculator || mainWindow.SelectedTab.Apps[0] != calculator)
+			{
+				throw new InvalidOperationException("Calculator was not the focused result.");
+			}
+			KeyEventArgs enter = new(Keyboard.PrimaryDevice, PresentationSource.FromVisual(searchBox), Environment.TickCount, Key.Enter)
+			{
+				RoutedEvent = Keyboard.PreviewKeyDownEvent
+			};
+			searchBox.RaiseEvent(enter);
+			if (!enter.Handled)
+			{
+				throw new InvalidOperationException("Enter did not trigger the search result.");
+			}
+		}
+		searchBox.Clear();
+		if (mainWindow.SelectedTab != homeTab || mainWindow.Tabs.Count != tabCount || homeTab.Apps.Count != homeCount || homeTab.Apps.Contains(installedApp))
+		{
+			throw new InvalidOperationException("A Windows search result was added to the saved tabs.");
+		}
 	}
 }

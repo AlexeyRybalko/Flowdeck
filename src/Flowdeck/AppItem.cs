@@ -27,6 +27,8 @@ public class AppItem : INotifyPropertyChanged
 
 	public string FilePath { get; set; } = string.Empty;
 
+	internal string? WindowsAppId { get; init; }
+
 	public string CustomIconPath { get; set; } = string.Empty;
 
 	public int CustomIconIndex { get; set; }

@@ -11,6 +11,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{490D3721
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Flowdeck.SmokeTests", "tests\Flowdeck.SmokeTests\Flowdeck.SmokeTests.csproj", "{133E2CA1-14EA-45C9-8119-508EC380C810}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Flowdeck.ShortcutTests", "tests\Flowdeck.ShortcutTests\Flowdeck.ShortcutTests.csproj", "{2252A274-911C-47E5-84E1-A5E9F96648E8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -28,9 +30,14 @@ Global
 		{133E2CA1-14EA-45C9-8119-508EC380C810}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{133E2CA1-14EA-45C9-8119-508EC380C810}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{133E2CA1-14EA-45C9-8119-508EC380C810}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2252A274-911C-47E5-84E1-A5E9F96648E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2252A274-911C-47E5-84E1-A5E9F96648E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2252A274-911C-47E5-84E1-A5E9F96648E8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2252A274-911C-47E5-84E1-A5E9F96648E8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{85149C8D-B586-49F0-B0EE-BC908869BBA4} = {0392F91E-2384-4EA0-9570-4521DA707961}
 		{133E2CA1-14EA-45C9-8119-508EC380C810} = {490D3721-EAB0-47BF-93E5-EEFA9C5FB5A0}
+		{2252A274-911C-47E5-84E1-A5E9F96648E8} = {490D3721-EAB0-47BF-93E5-EEFA9C5FB5A0}
 	EndGlobalSection
 EndGlobal

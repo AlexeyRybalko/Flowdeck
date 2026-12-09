@@ -177,6 +177,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private bool _normalizingNoteDocument;
 
+	private IReadOnlyList<AppItem> _windowsApps = Array.Empty<AppItem>();
+
+	private DateTime _windowsAppsRefreshAfter;
+
+	private bool _windowsAppsRefreshing;
+
 	private readonly Dictionary<AppItem, TabItemData> _globalSearchSources = new Dictionary<AppItem, TabItemData>();
 
 	public ObservableCollection<TabItemData> Tabs { get; set; }
@@ -330,7 +336,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			ScheduleWindowBoundsSave();
 		};
 		base.LocationChanged += (_, _) => ScheduleWindowBoundsSave();
-		base.StateChanged += (_, _) => ScheduleWindowBoundsSave();
+		base.StateChanged += (_, _) =>
+		{
+			RestoreIfSystemMinimized();
+			ScheduleWindowBoundsSave();
+		};
 		if (Settings.RunAsAdmin && !IsAdministrator())
 		{
 			RestartAsAdmin();
@@ -992,11 +1002,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			dynamic val = Activator.CreateInstance(typeFromProgID);
 			dynamic val2 = val.CreateShortcut(text2);
 			val2.TargetPath = app.FilePath;
-			string directoryName = Path.GetDirectoryName(app.FilePath);
-			if (!string.IsNullOrEmpty(directoryName))
-			{
-				val2.WorkingDirectory = directoryName;
-			}
+			new ShortcutLaunchOptions(app.Arguments, app.WorkingDirectory, app.LaunchMinimized)
+				.Write((object)val2, Path.GetDirectoryName(app.FilePath) ?? string.Empty);
 			string text3 = app.CustomIconPath;
 			int value = app.CustomIconIndex;
 			if (!string.IsNullOrWhiteSpace(text3) && text3.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(text3))
@@ -2236,6 +2243,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			return;
 		}
 
+		RefreshWindowsApps();
 		try
 		{
 			if (_globalSearchTab == null)
@@ -2253,7 +2261,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			ClearGlobalSearchMetadata();
 			_globalSearchSources.Clear();
 			_globalSearchTab.Apps.Clear();
-			List<(AppItem App, TabItemData Tab, int Score, int TabOrder, int AppOrder)> matches = new();
+			List<(AppItem App, TabItemData? Tab, int Score, int TabOrder, int AppOrder)> matches = new();
+			HashSet<(string Name, string Path, string Arguments)> matchingShortcuts = new();
 			for (int tabIndex = 0; tabIndex < Tabs.Count; tabIndex++)
 			{
 				TabItemData tab = Tabs[tabIndex];
@@ -2274,13 +2283,33 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 						continue;
 					}
 					matches.Add((app, tab, score, tabIndex, appIndex));
+					if (!app.IsMissing && !app.IsLink && !string.IsNullOrEmpty(app.FilePath))
+					{
+						matchingShortcuts.Add(GetShortcutIdentity(app));
+					}
+				}
+			}
+			for (int appIndex = 0; appIndex < _windowsApps.Count; appIndex++)
+			{
+				AppItem app = _windowsApps[appIndex];
+				int score = GetSearchScore(app, query);
+				if (score != int.MaxValue && !matchingShortcuts.Contains(GetShortcutIdentity(app)))
+				{
+					app.IconTwoLines = Settings.IconTwoLines;
+					app.ListTwoLines = Settings.ListTwoLines;
+					app.MaxLabelLength = Settings.MaxLabelLength;
+					app.MaxLabelLengthList = Settings.MaxLabelLengthList;
+					matches.Add((app, null, score, Tabs.Count, appIndex));
 				}
 			}
 			foreach (var match in matches.GroupBy(match => match.App).Select(group => group.OrderBy(match => match.Score).ThenBy(match => match.TabOrder).First())
-				.OrderBy(match => match.Score).ThenBy(match => match.TabOrder).ThenBy(match => match.AppOrder))
+				.OrderBy(match => match.Score).ThenBy(match => match.TabOrder).ThenBy(match => match.Tab == null ? match.App.Name : string.Empty, StringComparer.CurrentCultureIgnoreCase).ThenBy(match => match.AppOrder))
 			{
-				match.App.SearchSourceTab = match.Tab.Name;
-				_globalSearchSources[match.App] = match.Tab;
+				match.App.SearchSourceTab = match.Tab?.Name ?? "Windows";
+				if (match.Tab != null)
+				{
+					_globalSearchSources[match.App] = match.Tab;
+				}
 				_globalSearchTab.Apps.Add(match.App);
 			}
 
@@ -2298,6 +2327,37 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		catch
 		{
 			_isUpdatingGlobalSearch = false;
+		}
+	}
+
+	private static (string Name, string Path, string Arguments) GetShortcutIdentity(AppItem app)
+	{
+		return (app.Name.ToUpperInvariant(), Environment.ExpandEnvironmentVariables(app.FilePath).ToUpperInvariant(), app.Arguments);
+	}
+
+	private async void RefreshWindowsApps()
+	{
+		if (_windowsAppsRefreshing || DateTime.UtcNow < _windowsAppsRefreshAfter)
+		{
+			return;
+		}
+		_windowsAppsRefreshing = true;
+		try
+		{
+			_windowsApps = await WindowsAppCatalog.ReadAsync();
+		}
+		catch (Exception exception)
+		{
+			Debug.WriteLine(exception);
+		}
+		finally
+		{
+			_windowsAppsRefreshAfter = DateTime.UtcNow.AddSeconds(30);
+			_windowsAppsRefreshing = false;
+		}
+		if (IsGlobalSearchActive)
+		{
+			ApplySearchFilter();
 		}
 	}
 
@@ -2380,7 +2440,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		}
 		if (_searchEmptyState != null)
 		{
-			_searchEmptyState.Text = LocManager.GetString("Search_NoResults");
+			_searchEmptyState.Text = LocManager.GetString(_windowsAppsRefreshing ? "Search_WindowsAppsLoading" : "Search_NoResults");
 			_searchEmptyState.Visibility = !string.IsNullOrEmpty(query) && count == 0 ? Visibility.Visible : Visibility.Collapsed;
 		}
 	}
@@ -2534,6 +2594,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		compactWindow.Show();
 		SnapWindowToEdges(compactWindow);
 		Hide();
+		LogWindowEvent($"compact-enter; source=manual; left={left:F1}; top={top:F1}");
 	}
 
 	public void SnapWindowToEdges(Window window)
@@ -2693,6 +2754,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 	private nint HwndHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
 	{
 		const int WM_SIZING = 0x0214;
+		if (SystemWindowBehavior.IsSystemMinimizeCommand(msg, wParam))
+		{
+			handled = true;
+			return IntPtr.Zero;
+		}
 		if (msg == WM_SIZING && !IsWindowSizeLocked && Settings.AdaptiveGridSnap && !_isApplyingWindowBounds && WindowState == WindowState.Normal && SelectedTab?.TabType == TabType.Shortcuts && !SelectedTab.IsListView && IconsList != null && lParam != IntPtr.Zero)
 		{
 			NativeRect rect = Marshal.PtrToStructure<NativeRect>(lParam);
@@ -2760,6 +2826,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			handled = true;
 		}
 		return IntPtr.Zero;
+	}
+
+	private void RestoreIfSystemMinimized()
+	{
+		if (_isClosing || WindowState != WindowState.Minimized) return;
+		Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+		{
+			if (_isClosing || WindowState != WindowState.Minimized) return;
+			SystemWindowBehavior.RestoreWithoutActivation(this);
+		});
 	}
 
 	private bool TryGetAdaptiveGridMetrics(out double horizontalChromeDip, out double verticalChromeDip, out double cellWidthDip, out double cellHeightDip)
@@ -3443,6 +3519,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 				return false;
 			}
 			string targetPath = filePath;
+			ShortcutLaunchOptions launchOptions = new(string.Empty, string.Empty, false);
 			string text = string.Empty;
 			int num = 0;
 			if (filePath.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
@@ -3489,6 +3566,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 						dynamic val = Activator.CreateInstance(typeFromProgID);
 						dynamic val2 = val.CreateShortcut(filePath);
 						string text3 = val2.IconLocation;
+						launchOptions = ShortcutLaunchOptions.Read((object)val2);
 						Marshal.FinalReleaseComObject(val);
 						if (!string.IsNullOrWhiteSpace(text3))
 						{
@@ -3509,7 +3587,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 				{
 				}
 			}
-			if (!targetTab.Apps.Any((AppItem a) => !a.IsSeparator && a.FilePath.Equals(targetPath, StringComparison.OrdinalIgnoreCase)))
+			if (!targetTab.Apps.Any((AppItem a) => !a.IsSeparator && launchOptions.Matches(a, targetPath)))
 			{
 				string text5 = Path.GetFileNameWithoutExtension(filePath);
 				if (string.IsNullOrWhiteSpace(text5))
@@ -3538,6 +3616,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 					IsLink = (filePath.EndsWith(".url", StringComparison.OrdinalIgnoreCase) || targetPath.StartsWith("http", StringComparison.OrdinalIgnoreCase) || targetPath.StartsWith("steam:", StringComparison.OrdinalIgnoreCase)),
 					IconSource = GetIconFromPath(text6, num)
 				};
+				launchOptions.ApplyTo(appItem);
 				if (appItem.IconSource != null)
 				{
 					int targetIndex = insertionIndex.HasValue ? Math.Clamp(insertionIndex.Value, 0, targetTab.Apps.Count) : targetTab.Apps.Count;
@@ -3595,6 +3674,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		panel.MouseLeave += AppIcon_MouseLeave;
 		panel.Unloaded -= AppIcon_Unloaded;
 		panel.Unloaded += AppIcon_Unloaded;
+		panel.ContextMenuOpening -= AppIcon_ContextMenuOpening;
+		panel.ContextMenuOpening += AppIcon_ContextMenuOpening;
+		if (app.WindowsAppId is string windowsAppId && app.IconSource == null)
+		{
+			app.IconSource = GetShellIcon(WindowsAppCatalog.AppsFolder + "\\" + windowsAppId, 96)
+				?? GetIconFromPath(app.FilePath)
+				?? Imaging.CreateBitmapSourceFromHIcon(SystemIcons.Application.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+		}
 		if (!panel.Children.OfType<System.Windows.Controls.TextBlock>().Any(child => Equals(child.Tag, "SearchSource")))
 		{
 			System.Windows.Controls.TextBlock source = new System.Windows.Controls.TextBlock
@@ -3616,7 +3703,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			source.Style = sourceStyle;
 			panel.Children.Add(source);
 		}
-		if (!app.IsSeparator && panel.ContextMenu != null && !panel.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "LaunchOptions")))
+		if (!app.IsSeparator && app.WindowsAppId == null && panel.ContextMenu != null && !panel.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "LaunchOptions")))
 		{
 			panel.ContextMenu.Items.Add(new Separator());
 			MenuItem options = new MenuItem
@@ -3629,6 +3716,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 			panel.ContextMenu.Items.Add(options);
 		}
 		ApplyAppVisualState(app, panel);
+	}
+
+	private void AppIcon_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+	{
+		if (sender is FrameworkElement { DataContext: AppItem { WindowsAppId: not null } })
+		{
+			e.Handled = true;
+		}
 	}
 
 	private void AppIcon_Unloaded(object sender, RoutedEventArgs e)
@@ -3730,6 +3825,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		}
 		try
 		{
+			if (app.WindowsAppId is string windowsAppId)
+			{
+				WindowsAppCatalog.Launch(windowsAppId);
+				SetKeyboardFocusedApp(-1);
+				return;
+			}
 			if (string.IsNullOrEmpty(app.FilePath))
 			{
 				return;
@@ -3809,6 +3910,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void SetAppSelected(AppItem app, bool selected)
 	{
+		if (app.WindowsAppId != null)
+		{
+			return;
+		}
 		if (selected)
 		{
 			_selectedApps.Add(app);
@@ -3881,30 +3986,9 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		}
 		try
 		{
-			if (File.Exists(path) || Directory.Exists(path))
+			if ((File.Exists(path) || Directory.Exists(path)) && GetShellIcon(path, 256) is BitmapSource shellIcon)
 			{
-				Guid riid = typeof(IShellItemImageFactory).GUID;
-				SHCreateItemFromParsingName(path, IntPtr.Zero, ref riid, out IShellItemImageFactory ppv);
-				if (ppv != null)
-				{
-					SIZE sIZE = new SIZE
-					{
-						cx = 256,
-						cy = 256
-					};
-					IShellItemImageFactory shellItemImageFactory = ppv;
-					SIZE size = sIZE;
-					shellItemImageFactory.GetImage(ref size, SIIGBF.SIIGBF_ICONONLY, out var phbm);
-					if (phbm != IntPtr.Zero)
-					{
-						BitmapSource bitmapSource2 = Imaging.CreateBitmapSourceFromHBitmap(phbm, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-						bitmapSource2.Freeze();
-						DeleteObject(phbm);
-						Marshal.ReleaseComObject(ppv);
-						return bitmapSource2;
-					}
-					Marshal.ReleaseComObject(ppv);
-				}
+				return shellIcon;
 			}
 		}
 		catch
@@ -3959,14 +4043,58 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 		return null;
 	}
 
+	private static BitmapSource? GetShellIcon(string path, int pixels)
+	{
+		IShellItemImageFactory? factory = null;
+		nint factoryPointer = IntPtr.Zero;
+		nint bitmap = IntPtr.Zero;
+		try
+		{
+			Guid riid = typeof(IShellItemImageFactory).GUID;
+			if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref riid, out factoryPointer) < 0 || factoryPointer == IntPtr.Zero)
+			{
+				return null;
+			}
+			factory = (IShellItemImageFactory)Marshal.GetObjectForIUnknown(factoryPointer);
+			SIZE size = new SIZE { cx = pixels, cy = pixels };
+			factory.GetImage(ref size, SIIGBF.SIIGBF_ICONONLY, out bitmap);
+			if (bitmap == IntPtr.Zero)
+			{
+				return null;
+			}
+			BitmapSource icon = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+			icon.Freeze();
+			return icon;
+		}
+		catch (Exception exception) when (exception is COMException or InvalidCastException)
+		{
+			return null;
+		}
+		finally
+		{
+			if (bitmap != IntPtr.Zero)
+			{
+				DeleteObject(bitmap);
+			}
+			if (factory != null)
+			{
+				Marshal.ReleaseComObject(factory);
+			}
+			if (factoryPointer != IntPtr.Zero)
+			{
+				Marshal.Release(factoryPointer);
+			}
+		}
+	}
+
 	[DllImport("gdi32.dll")]
 	private static extern bool DeleteObject(nint hObject);
 
 	[DllImport("user32.dll", SetLastError = true)]
 	private static extern bool DestroyIcon(nint hIcon);
 
-	[DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-	public static extern void SHCreateItemFromParsingName([In][MarshalAs(UnmanagedType.LPWStr)] string pszPath, [In] nint pbc, [In] ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+	[DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+	private static extern int SHCreateItemFromParsingName(string pszPath, nint pbc, ref Guid riid, out nint ppv);
 
 	[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
 	private static extern nint SHGetFileInfo(string pszPath, uint dwFileAttributes, out SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
@@ -4391,6 +4519,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
 	private void LogPersistenceError(string operation, Exception exception) =>
 		LogPersistenceEvent($"{operation}: {exception.GetType().Name}: {exception.Message}");
+
+	internal void LogWindowEvent(string message) => LogPersistenceEvent("window: " + message);
 
 	private void SaveApps(string? customPath = null)
 	{

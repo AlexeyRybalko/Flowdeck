@@ -24,6 +24,7 @@ git check-ignore -v saved/apps_config.json saved/launcher_settings.json Flowdeck
 dotnet restore Flowdeck.sln
 dotnet build Flowdeck.sln -c Release
 dotnet run --project tests/Flowdeck.SmokeTests/Flowdeck.SmokeTests.csproj -c Release --no-build
+dotnet run --project tests/Flowdeck.ShortcutTests/Flowdeck.ShortcutTests.csproj -c Release --no-build
 ```
 
 Ожидаемый итог smoke-теста:
@@ -58,9 +59,9 @@ Get-FileHash artifacts/Flowdeck-win-x64/Flowdeck.exe -Algorithm SHA256
 После фиксации изменений:
 
 ```powershell
-git tag -a v0.1.0 -m "Flowdeck v0.1.0"
+git tag -a v1.1.0 -m "Flowdeck v1.1.0"
 git push origin main
-git push origin v0.1.0
+git push origin v1.1.0
 ```
 
 Тег `v*` запускает workflow сборки. Готовый EXE появится в артефактах GitHub Actions.

@@ -150,11 +150,36 @@ public sealed class CompactLauncherWindow : Window
 			_fullscreenTimer.Start();
 			EvaluateFullscreenVisibility();
 		};
+		StateChanged += (_, _) => RestoreIfSystemMinimized();
 		Closed += (_, _) =>
 		{
 			_fullscreenTimer.Stop();
 			BeginAnimation(OpacityProperty, null);
 		};
+	}
+
+	protected override void OnSourceInitialized(EventArgs e)
+	{
+		base.OnSourceInitialized(e);
+		HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(HwndHook);
+	}
+
+	private nint HwndHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+	{
+		if (SystemWindowBehavior.IsSystemMinimizeCommand(message, wParam))
+		{
+			handled = true;
+		}
+		return IntPtr.Zero;
+	}
+
+	private void RestoreIfSystemMinimized()
+	{
+		if (WindowState != WindowState.Minimized) return;
+		Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+		{
+			if (WindowState == WindowState.Minimized) SystemWindowBehavior.RestoreWithoutActivation(this);
+		});
 	}
 
 	public void RefreshFullscreenBehavior()
@@ -207,6 +232,10 @@ public sealed class CompactLauncherWindow : Window
 			nint foreground = GetForegroundWindow();
 			nint capsule = new WindowInteropHelper(this).Handle;
 			if (foreground == IntPtr.Zero || capsule == IntPtr.Zero || foreground == capsule || !IsWindowVisible(foreground) || IsIconic(foreground))
+			{
+				return false;
+			}
+			if (SystemWindowBehavior.IsDesktopWindow(foreground))
 			{
 				return false;
 			}
@@ -265,6 +294,7 @@ public sealed class CompactLauncherWindow : Window
 			return;
 		}
 		_shouldBeAutoHidden = hidden;
+		_mainWindow.LogWindowEvent($"capsule-auto-hidden={hidden}; foreground={SystemWindowBehavior.DescribeForegroundWindow()}");
 		IsHitTestVisible = !hidden;
 		BeginAnimation(OpacityProperty, null);
 

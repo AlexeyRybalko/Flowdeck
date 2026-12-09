@@ -33,6 +33,9 @@ jobs:
       - name: Run smoke tests
         run: dotnet run --project tests/Flowdeck.SmokeTests/Flowdeck.SmokeTests.csproj -c Release --no-build
 
+      - name: Run shortcut regression tests
+        run: dotnet run --project tests/Flowdeck.ShortcutTests/Flowdeck.ShortcutTests.csproj -c Release --no-build
+
       - name: Publish win-x64 single-file
         run: >-
           dotnet publish src/Flowdeck/Flowdeck.csproj
